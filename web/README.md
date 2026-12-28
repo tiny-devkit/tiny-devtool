@@ -4,25 +4,27 @@ Tiny 运行时调试器。
 
 ## 启动
 
-```bash
-pnpm dev:devtool
-# http://localhost:8080/
+日常调试单个小程序推荐直接使用 `@tiny-devkit/cli` 的 `tiny dev`，它内置了本包的生产构建（`cli/dist/devtool-ui`）：
 
-TINY_DEVTOOL_PORT=8090 pnpm dev:devtool
-# http://localhost:8090/（8080 被占用时）
+```bash
+# 在 tiny-devtool 根目录构建 CLI 与内置 devtool UI
+pnpm build:ui
+
+# 启动单项目调试器（默认 http://127.0.0.1:5189）
+node cli/bin/tiny.js dev /path/to/miniprogram
 ```
 
-`dev:devtool` 会先构建 `@tiny-devkit/web-sdk`，再扫描 `tests/apps/*` 与 `tests/e2e/*`
-（要求目录内存在 `app.json`），为每个测试应用启动一个 watcher，把产物写到
-`web/static/runtime/apps/<app>/generated`，再启动
-Vite dev server。首次打开显示测试小程序列表；点击某个应用启动，列表会自动展示已保活/后台
-运行的应用。编译完成后进入应用点 `Reload` 重新加载产物。新增或删除任一 fixture 后需要
-重启 `dev:devtool`。
-
-也可以一次性编译全部测试应用而不启动服务：
+如需单独开发调试器前端面板本身，可在 `tiny-devtool` 根目录运行：
 
 ```bash
-pnpm compile:devtool:all
+pnpm --filter devtool dev
+# 产物目录位于 web/static/runtime/（需先准备 apps.json 与各 app 的编译产物）
+```
+
+打包无内置 fixture 的通用 devtool UI（供 `@tiny-devkit/cli` 与 `tiny-devkit/tiny-website` 消费）：
+
+```bash
+pnpm build:devtool-ui   # 输出到 cli/dist/devtool-ui/
 ```
 
 ## 移动端访问
@@ -48,8 +50,8 @@ pnpm compile:devtool:all
 - `?single=1`：自动打开应用列表中的第一个项目，并隐藏 App list、Close app 和返回应用列表的入口。
 - `?dev=1`：连接 `/__tiny_dev/events`；编译成功时刷新当前应用的调试会话，编译失败时在页面底部显示构建错误浮层。
 
-应用清单由 `scripts/lib/devtool-apps.mjs` 扫描 `tests/apps` 与 `tests/e2e` 生成到
-`static/runtime/apps.json`；目录名就是 `app` 参数。每个应用的首个页面来自其 `app.json`
+应用清单由 `tiny-tests` / `tiny-website` 构建脚本扫描 `apps/` 与 `e2e/`（位于 `tiny-devkit/tiny-tests`）生成到
+`runtime/apps.json`；目录名就是 `app` 参数。每个应用的首个页面来自其 `app.json`
 的 `pages[0]`。
 
 ## 界面布局
@@ -109,10 +111,10 @@ onReachBottom/onResize/onTabItemTap`。高频 `onPageScroll` 会送达页面，�
 - `custom: true` 时 service 发现 `custom-tab-bar/index` 并挂载独立页级 `tabRoot`，`this.getTabBar()` / `this.getTabBar(callback)` 可取得该实例
 - tab 页面外的 `navigateTo` 页面不显示 tabBar；`navigateTo` 到 tab 页面会被拒绝，和微信一致
 
-devtool 是 `apps/` 下的可运行应用，不是核心包；它与 `tests/host` 的区别是：
+devtool 是 `tiny-devtool/web/` 下的可运行应用，不是核心包；它与 `tiny-tests/host` 的区别是：
 
-- `tests/host`：无 UI、单应用、每页独立 render 帧、供开发与 Playwright 验收
-- `web/`：React 面板、多应用切换、多 render 帧、诊断/元素树/生命周期控制
+- `tiny-tests/host`：无 UI、单应用、每页独立 render 帧、供开发与 Playwright 验收
+- `tiny-devtool/web`：React 面板、多应用切换、多 render 帧、诊断/元素树/生命周期控制
 
 ## 结构
 
@@ -161,7 +163,7 @@ src/
 ## 部署到子路径
 
 面板和生成产物之间的 URL 都相对当前文档解析，因此同一份构建可以挂在
-`http://localhost:8080/`、`/tiny/devtool/` 或任意静态子目录。生产构建使用
+`http://localhost:8080/`、`/tiny-website/devtool/` 或任意静态子目录。生产构建使用
 Vite 的 `base: './'`，输出的脚本与 CSS URL 都相对当前文档。
 
 两个可选环境变量用于把站点产物和开发期产物隔离：
@@ -172,13 +174,7 @@ TINY_DEVTOOL_OUT_DIR=/path/to/dist \
 pnpm --filter devtool build
 ```
 
-website 的接入由 `pnpm site:devtool` 完成：它编译 `tests/apps` 与 `tests/e2e` 下全部 fixture
-（可用 `TINY_SITE_DEVTOOL_APPS=demo,mini` 取子集）、生成 `apps.json`、调用上面的
-生产构建，并把结果复制到 Vite 的 public 目录
-`website/.cache/site-public/devtool`。Vite 构建后位于 `website/dist/devtool/`，
-站点用同源 iframe `./devtool/index.html` 嵌入，应用列表与本地 devtool 一致。
-站点构建会移除生成产物的 source map，避免把十几 MiB 的 `.map` 发布到 Pages。
-详见 `website/README.md`。
+`tiny-website` 的接入由 `tiny-devkit/tiny-website` 的 `pnpm build:devtool` 完成：它复用 `@tiny-devkit/cli` 内置的 `dist/devtool-ui`（可由 `TINY_DEVTOOL_UI_DIR` 覆盖），用 `@tiny-devkit/compiler` 编译 `TINY_TESTS_DIR` 下的 fixture（可用 `TINY_SITE_DEVTOOL_APPS=demo,mini` 取子集），生成 `apps.json`，输出到 `tiny-website/.cache/site-public/devtool`，经 Vite 打包后位于 `tiny-website/dist/devtool/`，站点用同源 iframe `./devtool/index.html` 嵌入。详见 `tiny-website/README.md`。
 
 ## 测试
 
@@ -187,12 +183,9 @@ pnpm --filter devtool test
 ```
 
 Vitest 覆盖 Elements 的组件级投影：页面根节点保留、宿主 DOM 包装节点折叠、
-隐藏 slot 文本不重复、引擎 scope class / 属性隐藏。该步骤已并入
-`pnpm accept:glass-easel`。
+隐藏 slot 文本不重复、引擎 scope class / 属性隐藏。
 
 ## 验收
 
-调试器流程已包含在 `pnpm accept:glass-easel`：默认列表页、点击启动、状态投影、首屏 render 帧、
-Lifecycle 时间线、导航后旧页面 iframe 仍保留 DOM、返回后只留下首页 iframe、mini tabBar 的
-图标/选中态与 `switchTab` 缓存、依次预览每个测试应用（`tests/apps` 与 `tests/e2e`）、最近 3 个保活与 LRU 淘汰、
-圆圈回列表、深链启动、`maxPageStack` 限制、Reload/关闭应用、控制台零报错。
+- `tiny dev` 单项目调试器、增量重建与会话刷新 smoke：`pnpm tiny:dev:check`（在 `tiny-devtool` 根目录执行，可选传 `TINY_TESTS_DIR=../tiny-tests`）。
+- 完整浏览器端到端验收门禁位于 `tiny-devkit/tiny-tests`（`pnpm accept:browser`）。

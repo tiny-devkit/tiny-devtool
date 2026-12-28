@@ -13,8 +13,11 @@ Developer tooling host for the [Tiny](https://github.com/tiny-devkit/tiny) mini-
 ## Commands
 
 ```bash
-pnpm build            # build simulator, CLI, desktop DevTools, and bundled devtool UI
-pnpm build:embedder   # build embedder N-API addon
-pnpm test             # run Vitest suites for cli, web, simulator, and desktop
-pnpm tiny:dev:check   # browser smoke for `tiny dev` rebuild and live session refresh
+pnpm build                 # build simulator, CLI, desktop DevTools, and bundled devtool UI
+pnpm build:ui              # build simulator, CLI, and bundled devtool UI (skip desktop)
+pnpm build:devtool-ui      # build fixture-free web devtool bundle into cli/dist/devtool-ui
+pnpm build:embedder        # build embedder N-API addon (@tiny-devkit/desktop-skyline-embedder)
+pnpm test                  # run Vitest suites for cli, web, simulator, and desktop
+pnpm tiny:dev:check        # browser smoke for `tiny dev` (optional: TINY_TESTS_DIR=../tiny-tests)
+pnpm desktop:skyline:smoke # Electron + Flutter Skyline smoke (set TINY_CORE_DIR=../tiny TINY_TESTS_DIR=../tiny-tests)
 ```

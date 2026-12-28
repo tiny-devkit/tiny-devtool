@@ -1,9 +1,8 @@
 # @tiny-devkit/cli
 
-Mini-program compiler: source directory → glass-easel runtime artifacts and a
-versioned manifest.
+Mini-program CLI and dev server backed by `@tiny-devkit/compiler`: source directory → glass-easel runtime artifacts, versioned manifest, and a bundled local debugger UI.
 
-The package exposes the library API (`compileMiniProgram`) and a `tiny` CLI.
+The package exposes the `tiny` CLI (`tiny build`, `tiny dev`) and re-exports `compileMiniProgram` and compiler types from `@tiny-devkit/compiler`.
 
 ```bash
 tiny build ./miniprogram --out public/miniprogram
@@ -24,8 +23,8 @@ are supported.
 import { compileMiniProgram } from '@tiny-devkit/cli'
 
 const result = await compileMiniProgram({
-  sourceDir: 'tests/apps/mini',
-  outputDir: 'tests/host/generated/apps/mini/generated',
+  sourceDir: './miniprogram',
+  outputDir: './dist/miniprogram',
   clean: true,
   // Optional; omitted fields use WeChat conventions.
   compatibility: {
@@ -68,19 +67,9 @@ separate step.
 
 Source layout:
 
-- `src/index.ts` — public barrel (`compileMiniProgram`, types, path helpers)
-- `src/cli.ts` — CLI command parsing and output
+- `src/index.ts` — public barrel (re-exports `compileMiniProgram` and types from `@tiny-devkit/compiler`, plus CLI helpers)
+- `src/cli.ts` — CLI command parsing (`tiny build`, `tiny dev`) and output
 - `src/dev.ts` — watch server, runtime artifact routes, devtool shell serving and rebuild/error SSE
-- `src/compile.ts` — orchestration only: runs the stages below in order
-- `src/compiler/context.ts` — shared per-run state: options, extensions, diagnostics, artifact maps
-- `src/compiler/project.ts` — `project.config.json` root, `app.json` pages, `usingComponents` graph
-- `src/compiler/scripts.ts` — reachable-script walk, TypeScript transpile, source maps
-- `src/compiler/templates.ts` — `TmplGroup` registration and `templates.js` emission
-- `src/compiler/styles.ts` — scoped CSS, rpx, low-priority and page-scope stylesheets
-- `src/compiler/manifest.ts` — schema-v2 manifest and page/component artifacts
-- `src/compiler/output.ts` — asset copy plus the `service.js` entry and bundling
-- `src/compiler/template-source.ts` — WXML pre-passes (image inlining, `animation`, scope markers)
-- `src/compiler/module-specifiers.ts` — extensionless import rewriting for ESM hosts
-- `src/compiler/extensions.ts` — extension matching helpers
-- `src/types.ts` — compiler options/results; re-exports `@tiny-devkit/manifest`
-- `src/utils.ts` — path/JSON helpers
+- `src/format.ts` — diagnostic formatting for terminal output
+
+The core compiler pipeline itself lives in `@tiny-devkit/compiler` (`tiny-devkit/tiny`, `packages/compiler`).

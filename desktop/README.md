@@ -1,6 +1,6 @@
 # @tiny-devkit/devtool-desktop
 
-Tiny 桌面端开发者工具（[ADR-0036](../../docs/adr/0036-skyline-render-object-and-ffi.md) Phase 4），同时支持 **WebView 渲染** 与 **Skyline 原生级渲染**。
+Tiny 桌面端开发者工具（[ADR-0036](https://github.com/tiny-devkit/tiny/blob/next/docs/adr/0036-skyline-render-object-and-ffi.md) Phase 4），同时支持 **WebView 渲染** 与 **Skyline 原生级渲染**。
 
 ## 架构
 
@@ -24,8 +24,8 @@ Electron UtilityProcess (src/utility/skyline-worker.ts)
 ## 构建与测试
 
 ```bash
-# 1. 编译桌面端 Skyline 原生嵌入器
-cargo build --manifest-path native/Cargo.toml -p tiny-desktop-skyline-embedder --release
+# 1. 编译桌面端 Skyline 原生嵌入器 N-API addon（需设置 TINY_CORE_DIR=../tiny）
+TINY_CORE_DIR=../tiny pnpm build:embedder
 
 # 2. 编译并测试桌面端 TypeScript 模块
 pnpm --filter @tiny-devkit/devtool-desktop build
@@ -35,4 +35,7 @@ pnpm --filter @tiny-devkit/devtool-desktop test
 TINY_FLUTTER_ENGINE_LIB=/path/to/libflutter_engine.dylib \
 TINY_FLUTTER_ASSETS=/path/to/flutter_assets \
 pnpm --filter @tiny-devkit/devtool-desktop start
+
+# 4. 端到端 Electron + Flutter Skyline smoke
+TINY_CORE_DIR=../tiny TINY_TESTS_DIR=../tiny-tests pnpm desktop:skyline:smoke
 ```
