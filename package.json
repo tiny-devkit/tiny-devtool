@@ -1,0 +1,26 @@
+{
+  "name": "tiny-devtool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tiny CLI, Web DevTools, Electron Desktop DevTools, and headless desktop Skyline embedder",
+  "scripts": {
+    "build": "turbo run build --filter=@tiny-devkit/devtool-simulator --filter=@tiny-devkit/cli --filter=@tiny-devkit/devtool-desktop && pnpm build:devtool-ui",
+    "build:ui": "pnpm --filter @tiny-devkit/devtool-simulator build && pnpm --filter @tiny-devkit/cli build && pnpm build:devtool-ui",
+    "build:devtool-ui": "node scripts/build-devtool-ui.mjs",
+    "build:embedder": "pnpm --filter @tiny-devkit/desktop-skyline-embedder build",
+    "test": "vitest run",
+    "tiny:dev:check": "node scripts/tiny-dev-smoke.mjs",
+    "desktop:skyline:smoke": "node scripts/desktop-skyline-smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.64.1",
+    "turbo": "^2.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^1.6.1"
+  },
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=12"
+  }
+}
