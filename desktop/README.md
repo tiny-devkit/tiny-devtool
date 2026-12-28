@@ -1,6 +1,6 @@
 # @tiny-devkit/devtool-desktop
 
-Tiny 桌面端开发者工具（[ADR-0036](https://github.com/tiny-devkit/tiny/blob/next/docs/adr/0036-skyline-render-object-and-ffi.md) Phase 4），同时支持 **WebView 渲染** 与 **Skyline 原生级渲染**。
+Tiny 桌面端开发者工具（[ADR-0036](https://github.com/tiny-devkit/tiny/blob/main/docs/adr/0036-skyline-render-object-and-ffi.md) Phase 4），同时支持 **WebView 渲染** 与 **Skyline 原生级渲染**。
 
 ## 架构
 
