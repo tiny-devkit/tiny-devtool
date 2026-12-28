@@ -189,6 +189,7 @@ class RuntimePanel extends PureComponent {
       deviceId: this.deviceProfile.id,
       orientation: this.orientation,
       keyboard: null,
+      tracing: false,
     };
   }
 
@@ -284,6 +285,11 @@ class RuntimePanel extends PureComponent {
       closeApp: (appId) => this.closeApp(appId),
       reloadActiveApp: () => this.reloadActiveApp(),
       refreshCurrentApp: () => this.refreshCurrentApp(),
+      applyHmr: (update) => this.activeSession?.client.applyHmr(update) ?? Promise.resolve({ applied: false }),
+      inspectTree: () => this.activeSession?.client.inspectTree() ?? Promise.resolve(null),
+      startTrace: (opts) => this.activeSession?.client.startTrace(opts) ?? Promise.resolve({ enabled: false }),
+      stopTrace: () => this.activeSession?.client.stopTrace() ?? Promise.resolve({ enabled: false }),
+      exportTrace: () => this.activeSession?.client.exportTrace() ?? Promise.resolve({ traceEvents: [] }),
     };
   }
 
@@ -788,6 +794,32 @@ class RuntimePanel extends PureComponent {
     if (session) this.run(() => session.client.inspectTree());
   }
 
+  async toggleTraceActive() {
+    const session = this.activeSession;
+    if (!session) return;
+    if (!this.state.tracing) {
+      await session.client.startTrace();
+      this.setState({ tracing: true, actionError: '' });
+      return;
+    }
+    await session.client.stopTrace();
+    // Give Service and Render threads a brief tick to deliver their finalFlush spans.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const trace = await session.client.exportTrace();
+    this.setState({ tracing: false, actionError: '' });
+    if (trace && typeof document !== 'undefined') {
+      const blob = new Blob([JSON.stringify(trace, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `tiny-trace-${session.appId || 'app'}-${Date.now()}.perfetto.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    }
+  }
+
   tapTab(index) {
     const session = this.activeSession;
     if (session) this.run(() => session.client.tapTab(index));
@@ -1034,6 +1066,8 @@ class RuntimePanel extends PureComponent {
             onNavigate={() => this.navigateActive(navPath)}
             onReload={() => this.reloadActiveApp()}
             onInspect={() => this.inspectActive()}
+            tracing={this.state.tracing}
+            onToggleTrace={() => this.run(() => this.toggleTraceActive())}
             onBack={() => this.backActive()}
             onCloseApp={singleApp ? undefined : () => this.run(() => this.closeActiveApp())}
             devices={PREVIEW_DEVICES}

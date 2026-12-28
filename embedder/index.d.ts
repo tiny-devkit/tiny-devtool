@@ -46,7 +46,7 @@ export interface TinyDesktopNativeAddon {
     bincode: Uint8Array,
     scopeId: number,
   ): number
-  applyOpsJson(windowId: number, pageId: number, opsJson: string): number
+  applyOpsBinary(windowId: number, pageId: number, tsnoBytes: Uint8Array): number
   measureJson(windowId: number, pageId: number, idsJson: string): string
   hitTestJson(windowId: number, pageId: number, x: number, y: number): string
   inspectTreeJson(windowId: number, pageId: number): string

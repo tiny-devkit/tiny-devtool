@@ -2,7 +2,7 @@
 
 use tiny_skyline_ffi::{
     tiny_skyline_begin_frame, tiny_skyline_page_append_bincode_stylesheet,
-    tiny_skyline_page_append_source_stylesheet, tiny_skyline_page_apply_ops_json,
+    tiny_skyline_page_append_source_stylesheet, tiny_skyline_page_apply_ops_binary,
     tiny_skyline_page_clear_style_sheets, tiny_skyline_page_create, tiny_skyline_page_destroy,
     tiny_skyline_page_hit_test_json, tiny_skyline_page_inspect_tree_json,
     tiny_skyline_page_measure_json, tiny_skyline_page_set_texture_id,
@@ -29,7 +29,7 @@ pub unsafe fn register(env: napi_env, exports: napi_value) {
         "appendBincodeStylesheet",
         js_append_bincode_stylesheet,
     );
-    export_fn(env, exports, "applyOpsJson", js_apply_ops_json);
+    export_fn(env, exports, "applyOpsBinary", js_apply_ops_binary);
     export_fn(env, exports, "measureJson", js_measure_json);
     export_fn(env, exports, "hitTestJson", js_hit_test_json);
     export_fn(env, exports, "inspectTreeJson", js_inspect_tree_json);
@@ -109,16 +109,16 @@ unsafe extern "C" fn js_append_bincode_stylesheet(
     )
 }
 
-unsafe extern "C" fn js_apply_ops_json(env: napi_env, info: napi_callback_info) -> napi_value {
+unsafe extern "C" fn js_apply_ops_binary(env: napi_env, info: napi_callback_info) -> napi_value {
     let (_, argv) = get_args::<3>(env, info);
-    let ops = arg_string(env, argv[2]);
+    let tsno = arg_bytes(env, argv[2]);
     make_i32(
         env,
-        tiny_skyline_page_apply_ops_json(
+        tiny_skyline_page_apply_ops_binary(
             arg_u32(env, argv[0]),
             arg_u32(env, argv[1]),
-            ops.as_ptr(),
-            ops.len(),
+            tsno.as_ptr(),
+            tsno.len(),
         ),
     )
 }

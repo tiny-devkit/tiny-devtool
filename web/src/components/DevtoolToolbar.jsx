@@ -23,6 +23,8 @@ function DevtoolToolbar({
   onNavigate,
   onReload,
   onInspect,
+  tracing = false,
+  onToggleTrace,
   onBack,
   onCloseApp,
   devices = [],
@@ -160,6 +162,19 @@ function DevtoolToolbar({
         >
           Inspect
         </button>
+        {onToggleTrace ? (
+          <button
+            type="button"
+            className={tracing ? 'td-btn td-btn--danger' : 'td-btn'}
+            disabled={!running}
+            title={tracing
+              ? 'Stop Perfetto trace recording and download Chrome Trace JSON'
+              : 'Start HostCore cross-thread Perfetto trace recording'}
+            onClick={onToggleTrace}
+          >
+            {tracing ? 'Stop trace' : 'Trace'}
+          </button>
+        ) : null}
         {singleApp ? null : (
           <button
             type="button"
