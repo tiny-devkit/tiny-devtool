@@ -107,7 +107,7 @@ export default defineConfig(({ command, isPreview }) => {
       alias: {
         '@': path.join(root, 'src'),
       },
-      dedupe: ['glass-easel'],
+      dedupe: ['@tiny-devkit/runtime'],
     },
     optimizeDeps: {
       include: ['@tiny-devkit/web-sdk > @tiny-devkit/host-web'],
