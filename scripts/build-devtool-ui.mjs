@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const outputDir = path.join(rootDir, 'tools/cli/dist/devtool-ui')
+const outputDir = path.join(rootDir, 'cli/dist/devtool-ui')
 const noRuntimeDir = path.join(rootDir, '.cache/devtool-ui-no-runtime')
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
 
@@ -17,8 +17,8 @@ function fail(message) {
   process.exit(1)
 }
 
-if (!fs.existsSync(path.join(rootDir, 'tools/cli/dist/index.js'))) {
-  fail('missing tools/cli/dist/index.js; run `pnpm --filter @tiny-devkit/cli build` first.')
+if (!fs.existsSync(path.join(rootDir, 'cli/dist/index.js'))) {
+  fail('missing cli/dist/index.js; run `pnpm --filter @tiny-devkit/cli build` first.')
 }
 
 fs.rmSync(noRuntimeDir, { recursive: true, force: true })

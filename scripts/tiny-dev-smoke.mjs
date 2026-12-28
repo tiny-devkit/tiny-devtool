@@ -13,22 +13,22 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const cliBin = path.join(rootDir, 'tools/cli/bin/tiny.js')
+const cliBin = path.join(rootDir, 'cli/bin/tiny.js')
 const testsDir = process.env.TINY_TESTS_DIR
 const fixtureSource = testsDir
   ? path.resolve(rootDir, testsDir, 'e2e/demo')
-  : path.join(rootDir, 'tools/cli/tests/fixtures/mini')
+  : path.join(rootDir, 'cli/tests/fixtures/mini')
 const workDir = path.join(rootDir, '.cache/tiny-dev-smoke')
 const fixtureDir = path.join(workDir, 'fixture')
 const initialNeedle = testsDir ? 'Tiny Glass-easel P0' : 'Hello'
 const editRelFile = testsDir ? 'pages/todos/todos.wxml' : 'pages/index/index.wxml'
 
 if (!fs.existsSync(cliBin)) {
-  throw new Error('Missing tools/cli/bin/tiny.js; run `pnpm --filter @tiny-devkit/cli build` first.')
+  throw new Error('Missing cli/bin/tiny.js; run `pnpm --filter @tiny-devkit/cli build` first.')
 }
-if (!fs.existsSync(path.join(rootDir, 'tools/cli/dist/devtool-ui/index.html'))) {
+if (!fs.existsSync(path.join(rootDir, 'cli/dist/devtool-ui/index.html'))) {
   throw new Error(
-    'Missing tools/cli/dist/devtool-ui; run `pnpm build:devtool-ui` (or `pnpm build`) first.',
+    'Missing cli/dist/devtool-ui; run `pnpm build:devtool-ui` (or `pnpm build`) first.',
   )
 }
 

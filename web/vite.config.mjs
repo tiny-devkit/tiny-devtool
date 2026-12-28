@@ -5,7 +5,7 @@ import sirv from 'sirv';
 import { defineConfig } from 'vite';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const workspaceRoot = path.resolve(root, '../..');
+const workspaceRoot = path.resolve(root, '..');
 // Optional overrides let the website build package the same devtool into an
 // isolated directory with only the fixtures it ships.
 const outputDir = process.env.TINY_DEVTOOL_OUT_DIR
@@ -145,7 +145,7 @@ export default defineConfig(({ command, isPreview }) => {
       target: 'es2015',
       sourcemap: false,
       commonjsOptions: {
-        include: [/node_modules/, /packages[\\/]/, /hosts[\\/]/, /components[\\/]/, /apps[\\/]/],
+        include: [/node_modules/, /packages[\\/]/, /host[\\/]/, /components[\\/]/, /web[\\/]/],
       },
       rollupOptions: {
         input: {

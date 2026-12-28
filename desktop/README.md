@@ -8,7 +8,7 @@ Tiny 桌面端开发者工具（[ADR-0036](../../docs/adr/0036-skyline-render-ob
 Electron Main Process (src/main/index.ts)
 ├─ CompilerService (内嵌 @tiny-devkit/cli 编译 + 文件 watch 热重载)
 ├─ WebViewPageManager (WebView 页面 -> 独立 Electron WebContentsView)
-└─ BrowserWindow (复用 apps/devtool React 面板 + @tiny-devkit/devtool-simulator 设备壳)
+└─ BrowserWindow (复用 web/ React 面板 + @tiny-devkit/devtool-simulator 设备壳)
       ├─ Preload (src/preload/index.ts): 沙盒安全 contextBridge + SharedMemory 帧读取
       └─ Renderer (src/renderer/):
             ├─ DesktopHybridRuntimePort (实现 SimulatorRuntimePort，按页切换渲染面)
@@ -17,7 +17,7 @@ Electron Main Process (src/main/index.ts)
 Electron UtilityProcess (src/utility/skyline-worker.ts)
 ├─ 小程序 Service 线程 (@tiny-devkit/runtime + @tiny-devkit/components-skyline)
 ├─ UI 线程 Worklet JS 评估器 (node:vm 隔离上下文)
-└─ native/desktop-skyline-embedder (官方 flutter_embedder.h Headless Flutter + Rust skyline-core)
+└─ embedder/ (官方 flutter_embedder.h Headless Flutter + Rust skyline-core)
       └─ 离屏光栅化 -> 双缓冲 TSFM SharedMemory 文件 -> 通知 Renderer 拉取上屏
 ```
 

@@ -2,7 +2,7 @@ node_modules/
 .cache/
 dist/
 .turbo/
-apps/devtool/static/
-native/desktop-skyline-embedder/pkg/*
-native/desktop-skyline-embedder/target/
+web/static/
+embedder/pkg/*
+embedder/target/
 .DS_Store

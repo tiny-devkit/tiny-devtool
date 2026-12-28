@@ -1,6 +1,6 @@
 # Desktop Devtool Context (`@tiny-devkit/devtool-desktop`)
 
-Electron hybrid desktop DevTools combining WebView (`WebContentsView`) and headless Skyline rendering (`native/desktop-skyline-embedder`).
+Electron hybrid desktop DevTools combining WebView (`WebContentsView`) and headless Skyline rendering (`embedder`).
 
 ## Utility Process (`src/utility/`)
 

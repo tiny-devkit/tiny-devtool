@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
-const desktopDir = path.join(rootDir, 'apps/devtool-desktop')
+const desktopDir = path.join(rootDir, 'desktop')
 const coreDir = process.env.TINY_CORE_DIR ? path.resolve(rootDir, process.env.TINY_CORE_DIR) : ''
 const testsDir = process.env.TINY_TESTS_DIR ? path.resolve(rootDir, process.env.TINY_TESTS_DIR) : ''
 const flutterModuleDir = coreDir ? path.join(coreDir, 'renderers/skyline-flutter') : ''
@@ -68,7 +68,7 @@ async function main() {
   const electronBin = path.join(desktopDir, 'node_modules/.bin/electron')
   assert.ok(fs.existsSync(electronBin), `Electron binary missing at ${electronBin}`)
 
-  const addonPath = path.join(rootDir, 'native/desktop-skyline-embedder/pkg/tiny_desktop_skyline_embedder.node')
+  const addonPath = path.join(rootDir, 'embedder/pkg/tiny_desktop_skyline_embedder.node')
   assert.ok(fs.existsSync(addonPath), `Desktop N-API addon missing at ${addonPath}`)
 
   const { engineLib, icuData, assetsDir } = findFlutterArtifacts()
@@ -105,7 +105,7 @@ async function main() {
 
   // Electron smoke harness script driving the real Main + utilityProcess + preload + Renderer.
   const harnessPath = path.join(tmpOut, 'electron-smoke-main.mjs')
-  const desktopMainUrl = new URL('../apps/devtool-desktop/dist/main/index.js', import.meta.url).href
+  const desktopMainUrl = new URL('../desktop/dist/main/index.js', import.meta.url).href
   const desktopWorkerPath = path.join(desktopDir, 'dist/utility/skyline-worker.js')
   const preloadPath = path.join(desktopDir, 'preload.cjs')
   const rendererHtmlPath = path.join(desktopDir, 'src/renderer/index.html')

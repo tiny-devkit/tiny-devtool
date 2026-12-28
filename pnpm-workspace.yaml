@@ -1,7 +1,9 @@
 packages:
-  - 'apps/*'
-  - 'tools/*'
-  - 'native/desktop-skyline-embedder'
+  - 'cli'
+  - 'web'
+  - 'desktop'
+  - 'simulator'
+  - 'embedder'
 linkWorkspacePackages: true
 preferWorkspacePackages: true
 verifyDepsBeforeRun: false

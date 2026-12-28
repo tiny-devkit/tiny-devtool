@@ -14,7 +14,7 @@ TINY_DEVTOOL_PORT=8090 pnpm dev:devtool
 
 `dev:devtool` 会先构建 `@tiny-devkit/web-sdk`，再扫描 `tests/apps/*` 与 `tests/e2e/*`
 （要求目录内存在 `app.json`），为每个测试应用启动一个 watcher，把产物写到
-`apps/devtool/static/runtime/apps/<app>/generated`，再启动
+`web/static/runtime/apps/<app>/generated`，再启动
 Vite dev server。首次打开显示测试小程序列表；点击某个应用启动，列表会自动展示已保活/后台
 运行的应用。编译完成后进入应用点 `Reload` 重新加载产物。新增或删除任一 fixture 后需要
 重启 `dev:devtool`。
@@ -112,7 +112,7 @@ onReachBottom/onResize/onTabItemTap`。高频 `onPageScroll` 会送达页面，�
 devtool 是 `apps/` 下的可运行应用，不是核心包；它与 `tests/host` 的区别是：
 
 - `tests/host`：无 UI、单应用、每页独立 render 帧、供开发与 Playwright 验收
-- `apps/devtool`：React 面板、多应用切换、多 render 帧、诊断/元素树/生命周期控制
+- `web/`：React 面板、多应用切换、多 render 帧、诊断/元素树/生命周期控制
 
 ## 结构
 

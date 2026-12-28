@@ -17,7 +17,7 @@ export interface DesktopRendererShellOptions {
 
 /**
  * Mounts the desktop DevTools shell inside the Electron Renderer window:
- * - hosts the shared `apps/devtool` React workbench UI (via embedded iframe/module)
+ * - hosts the shared `web/` React workbench UI (via embedded iframe/module)
  * - mounts the `SkylineWebGLSurface` inside the simulator viewport
  * - registers `window.__TINY_DESKTOP_PORT__` (`DesktopHybridRuntimePort`) so
  *   `@tiny-devkit/devtool-simulator` drives both WebView (`WebContentsView`) and

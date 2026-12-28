@@ -2,7 +2,7 @@ import type { SimulatorSurfaceLayout } from '@tiny-devkit/devtool-simulator'
 
 export type DesktopRendererKind = 'webview' | 'skyline'
 
-/** 24-byte header matching `native/desktop-skyline-embedder/src/shared_frame.rs`. */
+/** 24-byte header matching `embedder/src/shared_frame.rs`. */
 export const SHARED_FRAME_MAGIC = 'TSFM'
 export const SHARED_FRAME_VERSION = 1
 export const SHARED_FRAME_HEADER_BYTES = 24

@@ -1,8 +1,8 @@
 //! Zero-dependency Node-API (N-API v8) `.node` addon entrypoint for Node.js & Electron.
 //!
 //! Exposes `tiny_desktop_embedder_*`, `tiny_skyline_page_*`, `tiny_skyline_worklet_*`,
-//! and `compileCssBincode` directly to `apps/devtool-desktop` (`utilityProcess`) and
-//! `tools/cli` without any external N-API crate or Node/Electron V8 ABI coupling.
+//! and `compileCssBincode` directly to `desktop/` (`utilityProcess`) and
+//! `cli/` without any external N-API crate or Node/Electron V8 ABI coupling.
 
 mod embedder;
 mod page;
