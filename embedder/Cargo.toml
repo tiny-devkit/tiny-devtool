@@ -10,4 +10,4 @@ name = "tiny_desktop_skyline_embedder"
 crate-type = ["cdylib", "staticlib", "lib"]
 
 [dependencies]
-tiny-skyline-ffi = { git = "https://github.com/tiny-devkit/tiny.git", branch = "refactor/core-decoupling" }
+tiny-skyline-ffi = { git = "https://github.com/tiny-devkit/tiny.git", branch = "next" }
