@@ -1,6 +1,6 @@
 import './devSession.css';
 
-const EVENTS_URL = '/__tiny_dev/events';
+const WS_PATH = '/__tiny_dev/ws';
 const OVERLAY_ID = 'tiny-dev-build-errors';
 
 function isDevSession() {
@@ -93,35 +93,108 @@ async function refreshCurrentApp() {
   }
 }
 
+async function applyHmrUpdate(update) {
+  const manager = await waitForManager();
+  if (!manager || typeof manager.applyHmr !== 'function') {
+    await refreshCurrentApp();
+    return;
+  }
+  if (update?.kind === 'style') {
+    const res = await manager.applyHmr(update).catch(() => ({ applied: false }));
+    if (res && res.applied === true) return;
+  }
+  // Tier 2/3 or fallback: use state-preserving refresh (`snapshotPageState` -> reload -> `restorePageState`).
+  await refreshCurrentApp();
+}
+
+async function handleCdpRequest(socket, req) {
+  const manager = await waitForManager(5_000);
+  if (!manager) {
+    socket.send(JSON.stringify({ type: 'cdpResponse', id: req.id, error: 'debugger manager unavailable' }));
+    return;
+  }
+  try {
+    let result = {};
+    if (req.method === 'DOM.getDocument') {
+      const tree = await manager.inspectTree();
+      result = { root: tree ?? { nodeId: 1, nodeType: 9, nodeName: '#document', children: [] } };
+    } else if (req.method === 'Tracing.start') {
+      result = await manager.startTrace(req.params);
+    } else if (req.method === 'Tracing.end') {
+      await manager.stopTrace();
+      await new Promise((r) => setTimeout(r, 80));
+      result = await manager.exportTrace();
+    }
+    socket.send(JSON.stringify({ type: 'cdpResponse', id: req.id, result }));
+  } catch (error) {
+    socket.send(JSON.stringify({
+      type: 'cdpResponse',
+      id: req.id,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  }
+}
+
 /**
- * Connect the full devtool UI to the `tiny dev` compile/status stream.
- * Enabled only when the dev server opens the debugger with `?dev=1`.
+ * Connect the full devtool UI to `tiny dev` over bidirectional WebSocket
+ * (`/__tiny_dev/ws`), handling tiered HMR, build diagnostics, and CDP bridge calls
+ * (ADR-0037 Phase 4A + 4B).
  */
 export function startDevSession() {
   if (!isDevSession()) return;
 
   window.__tinyDevSessionReady = false;
-  const events = new EventSource(EVENTS_URL);
-  events.onopen = () => {
-    window.__tinyDevSessionReady = true;
+  let retryDelayMs = 300;
+  let activeSocket = null;
+
+  const connect = () => {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}${WS_PATH}`);
+    activeSocket = ws;
+
+    ws.onopen = () => {
+      retryDelayMs = 300;
+      window.__tinyDevSessionReady = true;
+      ws.send(JSON.stringify({ type: 'hello', client: 'devtool-web' }));
+    };
+
+    ws.onclose = () => {
+      if (activeSocket !== ws) return;
+      window.__tinyDevSessionReady = false;
+      setTimeout(connect, retryDelayMs);
+      retryDelayMs = Math.min(3000, retryDelayMs * 1.5);
+    };
+
+    ws.onerror = () => {
+      window.__tinyDevSessionReady = false;
+    };
+
+    ws.onmessage = (event) => {
+      let payload;
+      try {
+        payload = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      if (payload?.type === 'errors') {
+        showDiagnostics(payload.diagnostics);
+        return;
+      }
+      if (payload?.type === 'hmr') {
+        hideDiagnostics();
+        void applyHmrUpdate(payload.update);
+        return;
+      }
+      if (payload?.type === 'reload') {
+        hideDiagnostics();
+        void refreshCurrentApp();
+        return;
+      }
+      if (payload?.type === 'cdpRequest') {
+        void handleCdpRequest(ws, payload);
+      }
+    };
   };
-  events.onerror = () => {
-    window.__tinyDevSessionReady = false;
-  };
-  events.onmessage = (event) => {
-    let payload;
-    try {
-      payload = JSON.parse(event.data);
-    } catch {
-      return;
-    }
-    if (payload?.type === 'errors') {
-      showDiagnostics(payload.diagnostics);
-      return;
-    }
-    if (payload?.type === 'reload') {
-      hideDiagnostics();
-      void refreshCurrentApp();
-    }
-  };
+
+  connect();
 }

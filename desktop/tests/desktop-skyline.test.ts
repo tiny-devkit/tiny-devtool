@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
+import { encodeTsno, TSNO_FLAG_COMPOSED } from '@tiny-devkit/runtime'
 import {
   decodeSharedFrameHeader,
   encodeSharedFrameHeader,
@@ -242,13 +243,13 @@ describe('@tiny-devkit/devtool-desktop (ADR-0036 Phase 4)', () => {
 
       backend!.ensurePage('page-1', 375, 667, 2)
       backend!.appendBincodeStylesheet!('page-1', 'pages/home/index.wxss', bincode, 0)
-      backend!.applyOperations('page-1', [
+      backend!.applyOperationsBinary('page-1', encodeTsno([
         { op: 'createElement', id: 'root', tag: 'page', stylingName: 'page' },
         { op: 'setRoot', id: 'root' },
         { op: 'createElement', id: 'card-1', tag: 'view', stylingName: 'view' },
         { op: 'addClass', id: 'card-1', value: 'card' },
         { op: 'appendChild', parent: 'root', child: 'card-1' },
-      ])
+      ], TSNO_FLAG_COMPOSED))
 
       const pid = worker.numericPageId('page-1')
       const measured = JSON.parse(worker.addon.measureJson(worker.windowId, pid, JSON.stringify(['card-1'])))

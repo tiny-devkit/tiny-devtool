@@ -32,6 +32,7 @@ Build options:
 Dev options:
   --port <port>      Dev server port (default: 5189)
   --host <host>      Bind address (default: 127.0.0.1)
+  --lan              Bind LAN (0.0.0.0) and print Tiny Explorer QR code
   --out <dir>        Output directory (default: a temporary directory)
   --no-typecheck     Skip TypeScript semantic checks
 
@@ -105,6 +106,7 @@ type DevArgs = {
   project: string
   port: number
   host: string
+  lan: boolean
   out?: string
   typecheck: boolean | undefined
 }
@@ -115,6 +117,7 @@ function parseDevArgs(args: string[], cwd: string): ParsedDevArgs {
   let project: string | undefined
   let port = 5189
   let host = '127.0.0.1'
+  let lan = false
   let out: string | undefined
   let typecheck: boolean | undefined
   for (let index = 0; index < args.length; index += 1) {
@@ -144,6 +147,10 @@ function parseDevArgs(args: string[], cwd: string): ParsedDevArgs {
       index += 1
       continue
     }
+    if (arg === '--lan') {
+      lan = true
+      continue
+    }
     if (arg === '--no-typecheck') {
       typecheck = false
       continue
@@ -161,6 +168,7 @@ function parseDevArgs(args: string[], cwd: string): ParsedDevArgs {
       project: path.resolve(cwd, project ?? '.'),
       port,
       host,
+      lan,
       ...(out ? { out } : {}),
       typecheck,
     },
@@ -201,11 +209,13 @@ export async function runCli(argv: string[], io: RunCliIO = {}): Promise<number>
         ...(parsed.value.out ? { outputDir: parsed.value.out } : {}),
         host: parsed.value.host,
         port: parsed.value.port,
+        ...(parsed.value.lan ? { lan: true } : {}),
         ...(parsed.value.typecheck === false ? { typecheck: false } : {}),
         stdout,
         stderr,
       })
       stdout(`Tiny dev server: ${server.url}`)
+      stdout(`CDP discovery:   ${server.cdpUrl}`)
       stdout('Watching for file changes...')
       let onSignal: (() => void) | undefined
       await new Promise<void>((resolve) => {

@@ -1,5 +1,10 @@
 import type { NativeWorkletHost } from '@tiny-devkit/manifest'
-import type { NodeOperation, SkylineNativeBackend } from '@tiny-devkit/runtime'
+import {
+  encodeTsno,
+  TSNO_FLAG_COMPOSED,
+  type NodeOperation,
+  type SkylineNativeBackend,
+} from '@tiny-devkit/runtime'
 import {
   loadDesktopSkylineAddon,
   type TinyDesktopNativeAddon,
@@ -153,8 +158,8 @@ export class DesktopSkylineWorkerHost {
       appendBincodeStylesheet: (pageId, stylePath, bincode, scopeId = 0) => {
         addon.appendBincodeStylesheet(winId, this.numericPageId(pageId), stylePath, bincode, scopeId)
       },
-      applyOperations: (pageId, ops: readonly NodeOperation[]) => {
-        addon.applyOpsJson(winId, this.numericPageId(pageId), JSON.stringify(ops))
+      applyOperationsBinary: (pageId, tsnoBytes: Uint8Array) => {
+        addon.applyOpsBinary(winId, this.numericPageId(pageId), tsnoBytes)
       },
       flush: () => {
         if (!this.hasFlutterEngine) {
@@ -248,7 +253,7 @@ export class DesktopSkylineWorkerHost {
     }
   }
 
-  applyScene(pageId: string, styles: SkylineSceneStyleInput[], opsJson: string): boolean {
+  applyScene(pageId: string, styles: SkylineSceneStyleInput[], opsOrJson: string | Uint8Array): boolean {
     if (!this.addon || this.windowId === 0) return false
     const pid = this.ensureRustPage(pageId, this.width, this.height, this.dpr)
     this.addon.clearStyleSheets(this.windowId, pid)
@@ -261,7 +266,10 @@ export class DesktopSkylineWorkerHost {
         this.addon.appendSourceStylesheet(this.windowId, pid, sheet.path, sheet.content, scope)
       }
     }
-    this.addon.applyOpsJson(this.windowId, pid, opsJson)
+    const tsnoBytes = opsOrJson instanceof Uint8Array
+      ? opsOrJson
+      : encodeTsno(JSON.parse(opsOrJson) as NodeOperation[], TSNO_FLAG_COMPOSED)
+    this.addon.applyOpsBinary(this.windowId, pid, tsnoBytes)
     if (!this.hasFlutterEngine) {
       this.addon.beginFrame(this.windowId, Math.round(performance.now() * 1000))
     }

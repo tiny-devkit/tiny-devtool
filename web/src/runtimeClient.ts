@@ -355,6 +355,26 @@ export class DevtoolRuntimeClient {
     return this.requireProgram().share(type)
   }
 
+  /** Start HostCore-anchored Perfetto tracing (ADR-0037 Phase 1). */
+  async startTrace(options?: { categories?: string[]; maxEvents?: number }): Promise<unknown> {
+    return this.requireProgram().startTrace(options)
+  }
+
+  /** Stop Perfetto tracing and flush connected thread buffers. */
+  async stopTrace(): Promise<unknown> {
+    return this.requireProgram().stopTrace()
+  }
+
+  /** Export recorded spans in Chrome Trace Event JSON format (Perfetto-compatible). */
+  async exportTrace(): Promise<unknown> {
+    return this.requireProgram().exportTrace()
+  }
+
+  /** Apply an incremental HMR update payload while preserving page stack & state. */
+  async applyHmr(payload: Record<string, unknown>): Promise<unknown> {
+    return this.requireProgram().applyHmr(payload)
+  }
+
   /** Deliver a simulator host capability event to the active page. */
   sendHostEvent(name: string, payload?: unknown, pageId?: string): boolean {
     return this.program?.sendHostEvent(name, payload, pageId ?? this.activePageId) ?? false
