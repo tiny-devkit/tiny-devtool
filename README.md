@@ -2,6 +2,8 @@
 
 Developer tooling host for the [Tiny](https://github.com/tiny-devkit/tiny) mini-program engine:
 
+> **Local development**: `@tiny-devkit/*` packages are not published to public npm. Clone and bootstrap all sibling repositories via [`tiny-devkit/workspace`](https://github.com/tiny-devkit/workspace) (`pnpm bootstrap`) so workspace packages resolve locally.
+
 - `cli` (`@tiny-devkit/cli`): `tiny build` & `tiny dev` local debugger CLI
 - `simulator` (`@tiny-devkit/devtool-simulator`): host-independent device frame & simulator geometry
 - `web` (`devtool`): browser-based Tiny runtime debugger UI
