@@ -652,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-desktop-skyline-embedder"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "tiny-skyline-ffi",
 ]

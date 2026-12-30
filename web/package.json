@@ -1,6 +1,6 @@
 {
   "name": "devtool",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Tiny Web Devtool",
   "private": true,
   "scripts": {
@@ -10,16 +10,16 @@
   },
   "dependencies": {
     "@rematch/core": "^2.0.1",
-    "@tiny-devkit/manifest": "^0.1.0",
-    "@tiny-devkit/runtime": "^1.0.0",
-    "@tiny-devkit/devtool-simulator": "^0.1.0",
+    "@tiny-devkit/manifest": "^0.0.1",
+    "@tiny-devkit/runtime": "^0.0.1",
+    "@tiny-devkit/devtool-simulator": "^0.0.1",
     "react": "^17.0.2",
     "react-dom": "^17.0.2",
     "react-redux": "^7.2.3",
-    "@tiny-devkit/web-sdk": "^0.1.0"
+    "@tiny-devkit/web-sdk": "^0.0.1"
   },
   "devDependencies": {
-    "@tiny-devkit/api": "^1.0.0",
+    "@tiny-devkit/api": "^0.0.1",
     "sirv": "^2.0.4",
     "vite": "^5.4.21",
     "vitest": "^1.6.1"

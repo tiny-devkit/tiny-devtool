@@ -1,6 +1,6 @@
 {
   "name": "@tiny-devkit/cli",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Tiny mini-program CLI and local devtool server",
   "type": "module",
   "main": "./dist/index.js",
@@ -27,9 +27,9 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@tiny-devkit/compiler": "^0.1.0",
-    "@tiny-devkit/manifest": "^0.1.0",
-    "@tiny-devkit/web-sdk": "^0.1.0"
+    "@tiny-devkit/compiler": "^0.0.1",
+    "@tiny-devkit/manifest": "^0.0.1",
+    "@tiny-devkit/web-sdk": "^0.0.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
