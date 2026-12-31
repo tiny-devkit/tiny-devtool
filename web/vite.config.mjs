@@ -145,7 +145,7 @@ export default defineConfig(({ command, isPreview }) => {
       target: 'es2015',
       sourcemap: false,
       commonjsOptions: {
-        include: [/node_modules/, /packages[\\/]/, /host[\\/]/, /components[\\/]/, /web[\\/]/],
+        include: [/node_modules/, /packages[\\/]/, /host[\\/]/, /components[\\/]/, /renderers[\\/]/, /web[\\/]/],
       },
       rollupOptions: {
         input: {
