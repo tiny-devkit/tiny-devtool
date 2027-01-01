@@ -3,6 +3,7 @@ import path from 'node:path'
 import { compileMiniProgram } from '@tiny-devkit/compiler'
 import { startDevServer } from './dev'
 import { formatDiagnostic } from './format'
+import { runIdeOpenCommand, runIdeSubcommand } from './ide'
 
 export type RunCliIO = {
   cwd?: string
@@ -15,12 +16,16 @@ const HELP = `Tiny mini-program CLI
 Usage:
   tiny build [project] [options]
   tiny dev [project] [options]
+  tiny open [project]
+  tiny ide <subcommand> [options]
   tiny help
   tiny version
 
 Commands:
   build              Compile a mini-program into runtime artifacts
   dev                Compile, watch and launch the local debugger
+  open               Open or focus a project in Tiny Desktop DevTools
+  ide                Automate Tiny Desktop DevTools (status/reload/navigate/screenshot/wxml/appdata/network/storage/tap/input)
   help               Show this help
   version            Print the CLI version
 
@@ -192,6 +197,13 @@ export async function runCli(argv: string[], io: RunCliIO = {}): Promise<number>
   if (command === 'version' || command === '--version' || command === '-v') {
     stdout(await readCliVersion())
     return 0
+  }
+  if (command === 'open') {
+    const targetDir = rest[0] ? path.resolve(cwd, rest[0]) : cwd
+    return runIdeOpenCommand(targetDir, stdout, stderr)
+  }
+  if (command === 'ide') {
+    return runIdeSubcommand(rest, cwd, stdout, stderr)
   }
   if (command === 'dev') {
     const parsed = parseDevArgs(rest, cwd)

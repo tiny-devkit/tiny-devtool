@@ -9,5 +9,6 @@
 - **Effective configuration**: page or component configuration after merging applicable global settings, especially `usingComponents`.
 - **Template group**: the glass-easel `ProcGenGroupList` output shared by all templates in a compilation.
 - **Diagnostic**: a structured compile message with severity, code, message, file, and location.
-- **Watch build**: the first-stage full rebuild mode; future incremental behavior must preserve the same manifest contract.
-- **Dev server**: `tiny dev` compiles and watches one project, serves its artifacts at `/runtime/apps/local/generated`, and opens the bundled devtool shell in single-project mode. A successful rebuild notifies that UI so it refreshes the active session; a failed rebuild sends diagnostics to its build-error overlay.
+- **Watch build**: incremental compilation via `createIncrementalCompiler` (`@tiny-devkit/compiler`) preserving the schema-v2 manifest contract while emitting tiered `style` / `template` / `script` / `full-reload` HMR updates.
+- **Dev server**: `tiny dev` compiles and watches one project, serves its artifacts at `/runtime/apps/local/generated`, pushes incremental HMR over `/__tiny_dev/ws`, optionally exposes `--lan` QR preview for `Tiny Explorer` and standard CDP discovery endpoints, and serves the bundled web devtool shell in single-project mode.
+- **Desktop IDE automation (`tiny open` / `tiny ide`)**: `src/ide.ts` connects to `@tiny-devkit/devtool-desktop`'s local HTTP/JSON control server (`~/.tiny-devtool/desktop.json`) to open/focus projects and run programmatic inspection/interaction commands (`status`, `reload`, `compile`, `navigate`, `back`, `screenshot`, `wxml`, `appdata`, `console`, `network`, `storage`, `tap`, `input`).

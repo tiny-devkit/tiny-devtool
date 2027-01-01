@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::flutter_abi::{DynamicFlutterLibrary, FlutterPointerPhase, FlutterPointerSignalKind};
-use crate::session::DesktopEmbedderSession;
+use crate::session::{DesktopEmbedderSession, FramePresentNotify, HostEventNotify};
 use crate::{
     TINY_DESKTOP_EMBEDDER_ERR_INVALID, TINY_DESKTOP_EMBEDDER_ERR_NOT_FOUND,
     TINY_DESKTOP_EMBEDDER_OK,
@@ -19,6 +19,28 @@ static SESSIONS: OnceLock<Mutex<HashMap<u32, DesktopEmbedderSession>>> = OnceLoc
 
 fn sessions() -> &'static Mutex<HashMap<u32, DesktopEmbedderSession>> {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn set_session_frame_callback(session_id: u32, cb: Option<FramePresentNotify>) -> i32 {
+    let Ok(map) = sessions().lock() else {
+        return TINY_DESKTOP_EMBEDDER_ERR_INVALID;
+    };
+    let Some(session) = map.get(&session_id) else {
+        return TINY_DESKTOP_EMBEDDER_ERR_NOT_FOUND;
+    };
+    session.set_frame_callback(cb);
+    TINY_DESKTOP_EMBEDDER_OK
+}
+
+pub fn set_session_host_event_callback(session_id: u32, cb: Option<HostEventNotify>) -> i32 {
+    let Ok(map) = sessions().lock() else {
+        return TINY_DESKTOP_EMBEDDER_ERR_INVALID;
+    };
+    let Some(session) = map.get(&session_id) else {
+        return TINY_DESKTOP_EMBEDDER_ERR_NOT_FOUND;
+    };
+    session.set_host_event_callback(cb);
+    TINY_DESKTOP_EMBEDDER_OK
 }
 
 unsafe fn opt_cstr(ptr: *const c_char) -> Option<String> {

@@ -1,28 +1,37 @@
 {
   "name": "@tiny-devkit/devtool-desktop",
   "version": "0.0.1",
-  "description": "Tiny Desktop DevTools (Electron shell + WebContentsView WebView renderer + Headless Flutter Embedder Skyline renderer)",
+  "description": "Tiny Desktop Companion IDE (macOS Electron hybrid WebView + Skyline host & dual-track debugger)",
   "private": true,
   "type": "module",
   "main": "./dist/main/index.js",
   "scripts": {
-    "build": "tsc",
+    "build": "node ./scripts/build-desktop.mjs",
+    "build:ts": "tsc -p tsconfig.json",
+    "build:host": "vite build --config vite.host.config.ts --mode service && vite build --config vite.host.config.ts --mode web",
+    "build:ui": "vite build --config vite.ui.config.ts",
     "test": "vitest run",
     "start": "electron ./dist/main/index.js"
   },
   "dependencies": {
     "@tiny-devkit/api": "^0.0.1",
+    "@tiny-devkit/cli": "^0.0.1",
     "@tiny-devkit/compiler": "^0.0.1",
     "@tiny-devkit/components-skyline": "^0.0.1",
     "@tiny-devkit/desktop-skyline-embedder": "^0.0.1",
     "@tiny-devkit/devtool-simulator": "^0.0.1",
+    "@tiny-devkit/host-core-wasm": "^0.0.1",
+    "@tiny-devkit/host-native": "^0.0.1",
     "@tiny-devkit/manifest": "^0.0.1",
-    "@tiny-devkit/runtime": "^0.0.1"
+    "@tiny-devkit/runtime": "^0.0.1",
+    "react": "^17.0.2",
+    "react-dom": "^17.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "electron": "^45.8.2",
     "typescript": "^6.0.3",
+    "vite": "^5.4.21",
     "vitest": "^1.6.1"
   }
 }

@@ -124,10 +124,31 @@ function HostNavigationBar({
           </svg>
         </button>
       ) : null}
-      <div className="td-nav-title" title={navigation.topBarText || navigation.title}>
-        {navigation.topBarText || navigation.title}
+      <div className="td-nav-center">
+        {navigation.loading ? (
+          <span className="td-nav-loading" aria-label="Loading" role="status">
+            <svg viewBox="0 0 100 100" width="16" height="16" aria-hidden="true">
+              {Array.from({ length: 12 }, (_, idx) => (
+                <rect
+                  key={idx}
+                  x="46"
+                  y="10"
+                  width="8"
+                  height="22"
+                  rx="4"
+                  ry="4"
+                  fill="currentColor"
+                  opacity={(1 - idx * 0.075).toFixed(2)}
+                  transform={`rotate(${idx * 30} 50 50)`}
+                />
+              ))}
+            </svg>
+          </span>
+        ) : null}
+        <div className="td-nav-title" title={navigation.topBarText || navigation.title}>
+          {navigation.topBarText || navigation.title}
+        </div>
       </div>
-      {navigation.loading ? <span className="td-nav-loading" aria-label="Loading" role="status" /> : null}
       {launcher ? <span className="td-nav-launcher-mark" aria-hidden="true">◎</span> : null}
     </div>
   );

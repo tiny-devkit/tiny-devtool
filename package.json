@@ -8,6 +8,7 @@
     "build:ui": "pnpm --filter @tiny-devkit/devtool-simulator build && pnpm --filter @tiny-devkit/cli build && pnpm build:devtool-ui",
     "build:devtool-ui": "node scripts/build-devtool-ui.mjs",
     "build:embedder": "pnpm --filter @tiny-devkit/desktop-skyline-embedder build",
+    "prepare:macos-skyline": "node scripts/prepare-macos-skyline.mjs",
     "test": "vitest run",
     "tiny:dev:check": "node scripts/tiny-dev-smoke.mjs",
     "desktop:skyline:smoke": "node scripts/desktop-skyline-smoke.mjs"

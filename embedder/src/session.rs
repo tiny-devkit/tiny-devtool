@@ -1,12 +1,13 @@
 //! Headless Flutter embedder session owning a Skyline window, `SharedFrameBuffer`,
-//! and dynamically loaded `libflutter_engine`.
+//! macOS `JavaScriptCore` UI-thread Worklet engine, event-driven callbacks, and
+//! dynamically loaded `libflutter_engine`.
 
 use std::ffi::{c_void, CString};
 use std::path::PathBuf;
 use std::ptr;
 use std::slice;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::flutter_abi::{
     DynamicFlutterLibrary, FlutterEngineHandle, FlutterEngineProcTable, FlutterEngineResult,
@@ -15,8 +16,12 @@ use crate::flutter_abi::{
     FlutterRendererConfigUnion, FlutterRendererType, FlutterSoftwareRendererConfig,
     FlutterWindowMetricsEvent, FLUTTER_ENGINE_VERSION,
 };
+use crate::jscore_worklet::{mac_jscore_worklet_eval_trampoline, MacJSCoreWorkletEngine};
 use crate::shared_frame::{FrameCopyResult, SharedFrameBuffer};
 use crate::{TINY_DESKTOP_EMBEDDER_ERR_ENGINE, TINY_DESKTOP_EMBEDDER_OK};
+
+pub type FramePresentNotify = Arc<dyn Fn(u32, u32, u32, u32) + Send + Sync>;
+pub type HostEventNotify = Arc<dyn Fn(u32, u32, u32, u32, &[u8]) + Send + Sync>;
 
 static DEBUG_PRESENT: OnceLock<bool> = OnceLock::new();
 
@@ -42,9 +47,15 @@ fn build_window_metrics(phys_w: u32, phys_h: u32, dpr: f32) -> FlutterWindowMetr
 }
 
 struct PresentContext {
+    session_id: u32,
     frame_buffer: Arc<SharedFrameBuffer>,
     width_px: AtomicU32,
     height_px: AtomicU32,
+    on_frame: Mutex<Option<FramePresentNotify>>,
+}
+
+struct HostEventContext {
+    on_event: Mutex<Option<HostEventNotify>>,
 }
 
 unsafe extern "C" fn software_surface_present_trampoline(
@@ -75,9 +86,38 @@ unsafe extern "C" fn software_surface_present_trampoline(
             &bytes[..bytes.len().min(16)]
         );
     }
-    ctx.frame_buffer
+    let frame_id = ctx
+        .frame_buffer
         .publish_rgba(bytes, effective_w, height as u32, row_bytes);
+    let cb = ctx.on_frame.lock().ok().and_then(|g| g.clone());
+    if let Some(notify) = cb {
+        notify(ctx.session_id, frame_id, effective_w, height as u32);
+    }
     true
+}
+
+unsafe extern "C" fn host_event_trampoline(
+    window_id: u32,
+    page_id: u32,
+    node_id: u32,
+    event_kind: u32,
+    payload_ptr: *const u8,
+    payload_len: usize,
+    user_data: *mut c_void,
+) {
+    if user_data.is_null() {
+        return;
+    }
+    let ctx = &*(user_data as *const HostEventContext);
+    let cb = ctx.on_event.lock().ok().and_then(|g| g.clone());
+    if let Some(notify) = cb {
+        let payload = if !payload_ptr.is_null() && payload_len > 0 {
+            slice::from_raw_parts(payload_ptr, payload_len)
+        } else {
+            &[]
+        };
+        notify(window_id, page_id, node_id, event_kind, payload);
+    }
 }
 
 pub struct DesktopEmbedderSession {
@@ -88,6 +128,8 @@ pub struct DesktopEmbedderSession {
     pub dpr: f32,
     pub frame_buffer: Arc<SharedFrameBuffer>,
     present_ctx: *mut PresentContext,
+    event_ctx: *mut HostEventContext,
+    worklet_engine: *mut MacJSCoreWorkletEngine,
     flutter_lib: Option<DynamicFlutterLibrary>,
     flutter_engine: FlutterEngineHandle,
 }
@@ -114,6 +156,15 @@ impl DesktopEmbedderSession {
             return Err(TINY_DESKTOP_EMBEDDER_ERR_ENGINE);
         }
 
+        let worklet_engine = Box::into_raw(Box::new(MacJSCoreWorkletEngine::new()));
+        unsafe {
+            let _ = tiny_skyline_ffi::tiny_skyline_worklet_register_eval_callback(
+                window_id,
+                Some(mac_jscore_worklet_eval_trampoline),
+                worklet_engine as *mut c_void,
+            );
+        }
+
         let phys_w = (width.max(1.0) * dpr.max(1.0)).ceil() as u32;
         let phys_h = (height.max(1.0) * dpr.max(1.0)).ceil() as u32;
         let frame_buffer = Arc::new(SharedFrameBuffer::new(
@@ -122,9 +173,14 @@ impl DesktopEmbedderSession {
             shm_backing_path,
         ));
         let present_ctx = Box::into_raw(Box::new(PresentContext {
+            session_id,
             frame_buffer: Arc::clone(&frame_buffer),
             width_px: AtomicU32::new(phys_w),
             height_px: AtomicU32::new(phys_h),
+            on_frame: Mutex::new(None),
+        }));
+        let event_ctx = Box::into_raw(Box::new(HostEventContext {
+            on_event: Mutex::new(None),
         }));
 
         let effective_lib = match (flutter_lib, procs) {
@@ -139,7 +195,24 @@ impl DesktopEmbedderSession {
             let c_icu = CString::new(icu_path).unwrap_or_else(|_| CString::new("").unwrap());
             let c_entry = CString::new("skylineLiveMain").unwrap();
             let prog_arg = CString::new("tiny_skyline").unwrap();
-            let route_arg = CString::new(format!("--route=/window/{window_id}")).unwrap();
+            let app_root_env = std::env::var("TINY_SKYLINE_APP_ROOT").unwrap_or_default();
+            let app_id_env = std::env::var("TINY_SKYLINE_APP_ID").unwrap_or_default();
+            let route_str = if !app_root_env.is_empty() {
+                let enc_root: String = app_root_env
+                    .bytes()
+                    .flat_map(|b| {
+                        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.') {
+                            vec![b as char]
+                        } else {
+                            format!("%{:02X}", b).chars().collect()
+                        }
+                    })
+                    .collect();
+                format!("--route=/window/{window_id}?appRoot={enc_root}&appId={app_id_env}")
+            } else {
+                format!("--route=/window/{window_id}")
+            };
+            let route_arg = CString::new(route_str).unwrap();
             let argv_ptrs = [prog_arg.as_ptr(), route_arg.as_ptr()];
 
             let renderer = FlutterRendererConfig {
@@ -170,8 +243,19 @@ impl DesktopEmbedderSession {
                 )
             };
             if res != FlutterEngineResult::Success {
+                unsafe {
+                    let _ = tiny_skyline_ffi::tiny_skyline_worklet_register_eval_callback(
+                        window_id,
+                        None,
+                        ptr::null_mut(),
+                    );
+                }
                 tiny_skyline_ffi::tiny_skyline_window_destroy(window_id);
-                unsafe { drop(Box::from_raw(present_ctx)) };
+                unsafe {
+                    drop(Box::from_raw(present_ctx));
+                    drop(Box::from_raw(event_ctx));
+                    drop(Box::from_raw(worklet_engine));
+                }
                 return Err(TINY_DESKTOP_EMBEDDER_ERR_ENGINE);
             }
 
@@ -189,9 +273,47 @@ impl DesktopEmbedderSession {
             dpr,
             frame_buffer,
             present_ctx,
+            event_ctx,
+            worklet_engine,
             flutter_lib: effective_lib,
             flutter_engine: engine_handle,
         })
+    }
+
+    pub fn set_frame_callback(&self, cb: Option<FramePresentNotify>) {
+        if self.present_ctx.is_null() {
+            return;
+        }
+        unsafe {
+            if let Ok(mut guard) = (*self.present_ctx).on_frame.lock() {
+                *guard = cb;
+            }
+        }
+    }
+
+    pub fn set_host_event_callback(&self, cb: Option<HostEventNotify>) {
+        if self.event_ctx.is_null() {
+            return;
+        }
+        let active = cb.is_some();
+        unsafe {
+            if let Ok(mut guard) = (*self.event_ctx).on_event.lock() {
+                *guard = cb;
+            }
+            if active {
+                let _ = tiny_skyline_ffi::tiny_skyline_register_host_event_callback(
+                    self.window_id,
+                    Some(host_event_trampoline),
+                    self.event_ctx as *mut c_void,
+                );
+            } else {
+                let _ = tiny_skyline_ffi::tiny_skyline_register_host_event_callback(
+                    self.window_id,
+                    None,
+                    ptr::null_mut(),
+                );
+            }
+        }
     }
 
     pub fn resize(&mut self, width: f32, height: f32, dpr: f32) -> i32 {
@@ -286,6 +408,8 @@ impl DesktopEmbedderSession {
 
 impl Drop for DesktopEmbedderSession {
     fn drop(&mut self) {
+        self.set_frame_callback(None);
+        self.set_host_event_callback(None);
         if let Some(lib) = &self.flutter_lib {
             if !self.flutter_engine.is_null() {
                 unsafe {
@@ -294,12 +418,31 @@ impl Drop for DesktopEmbedderSession {
                 self.flutter_engine = ptr::null_mut();
             }
         }
+        unsafe {
+            let _ = tiny_skyline_ffi::tiny_skyline_worklet_register_eval_callback(
+                self.window_id,
+                None,
+                ptr::null_mut(),
+            );
+        }
         tiny_skyline_ffi::tiny_skyline_window_destroy(self.window_id);
         if !self.present_ctx.is_null() {
             unsafe {
                 drop(Box::from_raw(self.present_ctx));
             }
             self.present_ctx = ptr::null_mut();
+        }
+        if !self.event_ctx.is_null() {
+            unsafe {
+                drop(Box::from_raw(self.event_ctx));
+            }
+            self.event_ctx = ptr::null_mut();
+        }
+        if !self.worklet_engine.is_null() {
+            unsafe {
+                drop(Box::from_raw(self.worklet_engine));
+            }
+            self.worklet_engine = ptr::null_mut();
         }
     }
 }
@@ -311,7 +454,6 @@ mod tests {
     use crate::shared_frame;
     use std::ffi::CStr;
     use std::sync::atomic::AtomicUsize;
-    use std::sync::Mutex;
 
     static MOCK_PRESENT_PTR: OnceLock<Mutex<usize>> = OnceLock::new();
     static MOCK_USER_DATA: OnceLock<Mutex<usize>> = OnceLock::new();
@@ -364,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn headless_embedder_presents_offscreen_rgba_through_shared_memory_and_backing_file() {
+    fn headless_embedder_presents_offscreen_rgba_and_fires_event_driven_callbacks() {
         let tmp_path = std::env::temp_dir().join(format!(
             "tiny-skyline-shm-test-{}.bin",
             std::process::id()
@@ -391,6 +533,21 @@ mod tests {
         .expect("start mock flutter embedder session");
         assert_ne!(session.window_id, 0);
 
+        let notified_frames = Arc::new(Mutex::new(Vec::new()));
+        let notified_clone = Arc::clone(&notified_frames);
+        session.set_frame_callback(Some(Arc::new(move |sid, fid, w, h| {
+            notified_clone.lock().unwrap().push((sid, fid, w, h));
+        })));
+
+        let notified_events = Arc::new(Mutex::new(Vec::new()));
+        let events_clone = Arc::clone(&notified_events);
+        session.set_host_event_callback(Some(Arc::new(move |wid, pid, nid, kind, bytes| {
+            events_clone
+                .lock()
+                .unwrap()
+                .push((wid, pid, nid, kind, bytes.to_vec()));
+        })));
+
         let present_fn: flutter_abi::FlutterSoftwareSurfacePresentCallback = unsafe {
             std::mem::transmute(*MOCK_PRESENT_PTR.get().unwrap().lock().unwrap())
         };
@@ -403,6 +560,20 @@ mod tests {
             }
         }
         assert!(unsafe { present_fn(ud, padded.as_ptr() as *const c_void, 24, 2) });
+        assert_eq!(*notified_frames.lock().unwrap(), vec![(1, 1, 4, 2)]);
+
+        unsafe {
+            let payload = br#"{"x":12,"y":34}"#;
+            let _ = tiny_skyline_ffi::tiny_skyline_dispatch_event(
+                session.window_id,
+                1,
+                0,
+                tiny_skyline_ffi::TINY_SKYLINE_EVT_POINTER_DOWN,
+                payload.as_ptr(),
+                payload.len(),
+            );
+        }
+        assert_eq!(notified_events.lock().unwrap().len(), 1);
 
         let mut out = vec![0u8; 4 * 2 * 4];
         let copy1 = session.copy_latest_frame(0, &mut out);

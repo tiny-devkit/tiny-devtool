@@ -33,6 +33,8 @@ function SimulatorStage({
   onReload,
   onShare,
   shareEnabled,
+  onMenuClick,
+  recording = false,
   refreshing = false,
   device,
   onStatusBarTap,
@@ -201,16 +203,30 @@ function SimulatorStage({
                       onReload={onReload}
                       onShare={onShare}
                       shareEnabled={shareEnabled}
+                      onMenuClick={onMenuClick}
+                      recording={recording}
                     />
                   </div>
                 ) : null}
                 {refreshing && !launcher ? (
-                  <div className="td-pull-refresh" role="status" aria-label="Refreshing">
-                    <span className="td-pull-refresh-spinner" />
+                  <div
+                    className="td-pull-refresh"
+                    role="status"
+                    aria-label="Refreshing"
+                    style={{
+                      top: contentInsets.top,
+                      backgroundColor: navigation.backgroundColorTop || navigation.pageBackground || '#f5f6f8',
+                    }}
+                  >
+                    <span className="td-pull-refresh-dots">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
                   </div>
                 ) : null}
                 <div
-                  className="td-screen-content"
+                  className={refreshing && !launcher ? 'td-screen-content is-refreshing' : 'td-screen-content'}
                   ref={contentRef}
                   style={{ top: contentInsets.top, bottom: contentInsets.bottom }}
                 >

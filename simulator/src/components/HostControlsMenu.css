@@ -85,6 +85,23 @@
   opacity: 0.8;
 }
 
+.td-capsule-dots i:nth-child(2) {
+  width: 4.5px;
+  height: 4.5px;
+  opacity: 0.95;
+}
+
+.td-capsule-dots.is-recording i:nth-child(2) {
+  background: #ef4444;
+  opacity: 1;
+  animation: td-capsule-rec 1.1s ease-in-out infinite;
+}
+
+@keyframes td-capsule-rec {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.65; }
+}
+
 .td-capsule-divider {
   width: 1px;
   height: 13px;

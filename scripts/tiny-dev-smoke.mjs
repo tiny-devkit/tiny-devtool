@@ -20,7 +20,7 @@ const fixtureSource = testsDir
   : path.join(rootDir, 'cli/tests/fixtures/mini')
 const workDir = path.join(rootDir, '.cache/tiny-dev-smoke')
 const fixtureDir = path.join(workDir, 'fixture')
-const initialNeedle = testsDir ? 'Tiny Glass-easel P0' : 'Hello'
+const initialNeedle = testsDir ? 'Tiny Glass-easel P0' : 'hello'
 const editRelFile = testsDir ? 'pages/todos/todos.wxml' : 'pages/index/index.wxml'
 
 if (!fs.existsSync(cliBin)) {
@@ -210,10 +210,10 @@ try {
   const wxmlPath = path.join(fixtureDir, editRelFile)
   const wxml = await fsp.readFile(wxmlPath, 'utf8')
   const updatedNeedle = `${initialNeedle} (dev reload)`
-  await fsp.writeFile(
-    wxmlPath,
-    wxml.replace(initialNeedle, updatedNeedle),
-  )
+  const updatedWxml = wxml.includes(initialNeedle)
+    ? wxml.replace(initialNeedle, updatedNeedle)
+    : wxml.replace('</view>', `  <text>${updatedNeedle}</text>\n</view>`)
+  await fsp.writeFile(wxmlPath, updatedWxml)
   await page.waitForFunction(
     (needle) => {
       const frame = document.querySelector('iframe.tiny-runtime-render-frame[data-state="active"]')

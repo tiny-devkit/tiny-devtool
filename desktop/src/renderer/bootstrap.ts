@@ -1,6 +1,9 @@
 import type { DesktopRendererKind, TinyDesktopBridge } from '../shared/protocol.js'
 import { SkylineWebGLSurface } from './skyline-webgl-surface.js'
-import { DesktopHybridRuntimePort } from './desktop-runtime-port.js'
+import {
+  DesktopHybridRuntimePort,
+  type DesktopGuestWebViewSurfaceHost,
+} from './desktop-runtime-port.js'
 
 declare global {
   interface Window {
@@ -11,17 +14,20 @@ declare global {
 
 export interface DesktopRendererShellOptions {
   mountElement: HTMLElement
-  devtoolUrl?: string
+  webviewHost?: DesktopGuestWebViewSurfaceHost
   resolveRenderer?: (pageId: string, url: string) => DesktopRendererKind
 }
 
+const noopWebviewHost: DesktopGuestWebViewSurfaceHost = {
+  ensurePage() {},
+  updateLayout() {},
+  focusPage() {},
+  hideAll() {},
+  destroyPage() {},
+}
+
 /**
- * Mounts the desktop DevTools shell inside the Electron Renderer window:
- * - hosts the shared `web/` React workbench UI (via embedded iframe/module)
- * - mounts the `SkylineWebGLSurface` inside the simulator viewport
- * - registers `window.__TINY_DESKTOP_PORT__` (`DesktopHybridRuntimePort`) so
- *   `@tiny-devkit/devtool-simulator` drives both WebView (`WebContentsView`) and
- *   Skyline (`SkylineWebGLSurface`) pages seamlessly.
+ * Mounts the low-level hybrid Skyline + Guest `<webview>` surface controller inside a DOM slot.
  */
 export function mountDesktopDevtoolsShell(
   options: DesktopRendererShellOptions,
@@ -39,22 +45,11 @@ export function mountDesktopDevtoolsShell(
 
   const skylineSurface = new SkylineWebGLSurface(surfaceHost, bridge.skyline)
   const port = new DesktopHybridRuntimePort(
-    bridge,
+    bridge.skyline,
+    options.webviewHost ?? noopWebviewHost,
     skylineSurface,
     options.resolveRenderer ?? ((_id, url) => (url.startsWith('skyline://') ? 'skyline' : 'webview')),
   )
   window.__TINY_DESKTOP_PORT__ = port
-
-  if (options.devtoolUrl) {
-    const frame = root.ownerDocument.createElement('iframe')
-    frame.src = options.devtoolUrl
-    frame.style.position = 'absolute'
-    frame.style.inset = '0'
-    frame.style.width = '100%'
-    frame.style.height = '100%'
-    frame.style.border = '0'
-    root.insertBefore(frame, surfaceHost)
-  }
-
   return port
 }

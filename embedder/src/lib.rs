@@ -1,8 +1,9 @@
 //! Headless Flutter Embedder (`flutter_embedder.h`) + double-buffered shared memory
-//! transport for Tiny Desktop DevTools (ADR-0036 Phase 4).
+//! transport + macOS JSCore UI-thread Worklet engine for Tiny Desktop DevTools (ADR-0036 / ADR-0039).
 
 pub mod c_api;
 pub mod flutter_abi;
+pub mod jscore_worklet;
 #[cfg(not(test))]
 pub mod napi;
 pub mod session;

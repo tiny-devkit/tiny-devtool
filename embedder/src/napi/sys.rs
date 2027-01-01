@@ -16,9 +16,28 @@ pub type napi_callback_info = *mut c_void;
 pub type napi_status = i32;
 #[allow(non_camel_case_types)]
 pub type napi_callback = unsafe extern "C" fn(env: napi_env, info: napi_callback_info) -> napi_value;
+#[allow(non_camel_case_types)]
+pub type napi_threadsafe_function = *mut c_void;
+#[allow(non_camel_case_types)]
+pub type napi_threadsafe_function_call_js = Option<
+    unsafe extern "C" fn(
+        env: napi_env,
+        js_callback: napi_value,
+        context: *mut c_void,
+        data: *mut c_void,
+    ),
+>;
+#[allow(non_camel_case_types)]
+pub type napi_finalize = Option<
+    unsafe extern "C" fn(env: napi_env, finalize_data: *mut c_void, finalize_hint: *mut c_void),
+>;
 
 pub const NAPI_OK: napi_status = 0;
 pub const NAPI_AUTO_LENGTH: usize = usize::MAX;
+
+pub const NAPI_VALUETYPE_FUNCTION: i32 = 7;
+pub const NAPI_TSFN_RELEASE: i32 = 0;
+pub const NAPI_TSFN_NONBLOCKING: i32 = 0;
 
 // Node-API `napi_typedarray_type` discriminants.
 pub const NAPI_INT8_ARRAY: i32 = 0;
@@ -64,6 +83,41 @@ extern "C" {
         argv: *mut napi_value,
         this_arg: *mut napi_value,
         data: *mut *mut c_void,
+    ) -> napi_status;
+    pub fn napi_typeof(env: napi_env, value: napi_value, result: *mut i32) -> napi_status;
+    pub fn napi_call_function(
+        env: napi_env,
+        recv: napi_value,
+        func: napi_value,
+        argc: usize,
+        argv: *const napi_value,
+        result: *mut napi_value,
+    ) -> napi_status;
+    pub fn napi_create_threadsafe_function(
+        env: napi_env,
+        func: napi_value,
+        async_resource: napi_value,
+        async_resource_name: napi_value,
+        max_queue_size: usize,
+        initial_thread_count: usize,
+        thread_finalize_data: *mut c_void,
+        thread_finalize_cb: napi_finalize,
+        context: *mut c_void,
+        call_js_cb: napi_threadsafe_function_call_js,
+        result: *mut napi_threadsafe_function,
+    ) -> napi_status;
+    pub fn napi_call_threadsafe_function(
+        func: napi_threadsafe_function,
+        data: *mut c_void,
+        is_blocking: i32,
+    ) -> napi_status;
+    pub fn napi_release_threadsafe_function(
+        func: napi_threadsafe_function,
+        mode: i32,
+    ) -> napi_status;
+    pub fn napi_unref_threadsafe_function(
+        env: napi_env,
+        func: napi_threadsafe_function,
     ) -> napi_status;
     pub fn napi_get_value_uint32(
         env: napi_env,
@@ -150,6 +204,14 @@ pub unsafe fn get_args<const N: usize>(
         ptr::null_mut(),
     );
     (argc, argv)
+}
+
+pub unsafe fn arg_is_function(env: napi_env, val: napi_value) -> bool {
+    if val.is_null() {
+        return false;
+    }
+    let mut ty = 0i32;
+    napi_typeof(env, val, &mut ty) == NAPI_OK && ty == NAPI_VALUETYPE_FUNCTION
 }
 
 pub unsafe fn arg_u32(env: napi_env, val: napi_value) -> u32 {

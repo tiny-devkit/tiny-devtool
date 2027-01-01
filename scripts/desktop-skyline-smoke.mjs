@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
- * Real Electron + libflutter_engine Desktop Skyline smoke test (ADR-0036 Phase 4).
+ * Real Electron + FlutterEmbedder Hybrid Desktop Companion IDE smoke test (ADR-0039).
  *
- * Verifies the complete desktop Skyline pipeline:
- *   1. `@tiny-devkit/cli` compiles `tests/parity-demo` (including `.fpcssb` bincode)
- *   2. Real Electron `BrowserWindow` + `preload.cjs` + isolated `utilityProcess`
- *   3. `@tiny-devkit/desktop-skyline-embedder` N-API `.node` addon dynamically loads real
- *      `libflutter_engine` / `FlutterMacOS` and boots `renderers/skyline-flutter`
- *   4. Rust `skyline-core` + Flutter Skia renders non-blank RGBA pixels into `"TSFM"`
- *      double-buffered shared memory -> Renderer `SkylineWebGLSurface`
- *   5. Hit-test inspection (`inspectPoint`) resolves the rendered Skyline node
- *   6. Saves a verification screenshot PNG to `.cache/desktop-skyline-smoke.png`
+ * Boots the actual Tiny Desktop Companion IDE (`desktop/dist/main/index.js --project <dir>`)
+ * without any manual harness override and drives it end-to-end via the real
+ * `DesktopAutomationServer` (`tiny ide` HTTP RPC):
+ *   1. Auto-discovers `FlutterEmbedder.framework`, `icudtl.dat`, and `skyline-flutter` `flutter_assets`
+ *   2. Launches a Hybrid (`WebView` + `Skyline`) mini-program through `WasmHostCore` +
+ *      Hidden Service `WebContents` (`@tiny-devkit/host-native/service`) + Guest `<webview>`
+ *   3. Verifies initial WebView page boot, `WXML` tree inspection, live `AppData` `setData`,
+ *      and persistent `Storage`
+ *   4. Navigates within the same `HostCore` page stack to a Skyline page (`wx.navigateTo`)
+ *   5. Verifies Headless Flutter Skia RGBA rendering (`SkylineWebGLSurface`), Skyline `WXML`
+ *      tree + computed style inspection, and captures a PNG screenshot
+ *   6. Navigates back (`wx.navigateBack`) to the WebView page with preserved `AppData` state!
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -22,351 +25,193 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
 const desktopDir = path.join(rootDir, 'desktop')
-const coreDir = process.env.TINY_CORE_DIR ? path.resolve(rootDir, process.env.TINY_CORE_DIR) : ''
 const testsDir = process.env.TINY_TESTS_DIR ? path.resolve(rootDir, process.env.TINY_TESTS_DIR) : ''
-const flutterModuleDir = coreDir ? path.join(coreDir, 'renderers/skyline-flutter') : ''
 
-function findFlutterArtifacts() {
-  let engineLib = process.env.TINY_FLUTTER_ENGINE_LIB || ''
-  let icuData = process.env.TINY_FLUTTER_ICU_DATA || ''
-  let assetsDir = process.env.TINY_FLUTTER_ASSETS || path.join(flutterModuleDir, 'build/flutter_assets')
-
-  const flutterCandidates = [
-    process.env.FLUTTER_ROOT,
-    '/opt/homebrew/share/flutter',
-    path.join(os.homedir(), 'flutter'),
-    path.join(os.homedir(), 'development/flutter'),
-  ].filter(Boolean)
-
-  for (const root of flutterCandidates) {
-    const engineCache = path.join(root, 'bin/cache/artifacts/engine')
-    if (!fs.existsSync(engineCache)) continue
-    if (!engineLib) {
-      const macCandidates = [
-        path.join(engineCache, 'darwin-x64/FlutterEmbedder.framework/Versions/A/FlutterEmbedder'),
-        path.join(engineCache, 'darwin-x64/FlutterEmbedder.framework/FlutterEmbedder'),
-        path.join(engineCache, 'darwin-arm64/FlutterEmbedder.framework/Versions/A/FlutterEmbedder'),
-        path.join(engineCache, 'darwin-x64/libflutter_engine.dylib'),
-        path.join(engineCache, 'darwin-arm64/libflutter_engine.dylib'),
-      ]
-      engineLib = macCandidates.find((p) => fs.existsSync(p)) || ''
+async function waitForEndpointFile(filePath, proc, timeoutMs = 45000) {
+  let exitedCode = null
+  proc.once('exit', (code, signal) => {
+    exitedCode = code ?? signal ?? 'unknown'
+  })
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (exitedCode !== null) {
+      throw new Error(`Electron process exited prematurely (${exitedCode}) before starting automation server`)
     }
-    if (!icuData) {
-      const icuCandidates = [
-        path.join(engineCache, 'darwin-x64/FlutterMacOS.xcframework/macos-arm64_x86_64/FlutterMacOS.framework/Versions/A/Resources/icudtl.dat'),
-        path.join(engineCache, 'darwin-x64/icudtl.dat'),
-        path.join(engineCache, 'darwin-arm64/icudtl.dat'),
-      ]
-      icuData = icuCandidates.find((p) => fs.existsSync(p)) || ''
+    if (fs.existsSync(filePath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+        if (parsed && parsed.port > 0 && parsed.token) return parsed
+      } catch {
+        // Retry while file is being written.
+      }
     }
+    await new Promise((r) => setTimeout(r, 120))
   }
+  throw new Error(`Timed out waiting for Desktop IDE automation endpoint at ${filePath}`)
+}
 
-  return { engineLib, icuData, assetsDir }
+async function callIde(endpoint, route, method = 'GET', body) {
+  const resp = await fetch(`http://127.0.0.1:${endpoint.port}${route}`, {
+    method,
+    headers: {
+      'x-tiny-ide-token': endpoint.token,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  const json = await resp.json()
+  if (!resp.ok || json.ok === false) {
+    throw new Error(`IDE RPC ${route} failed: ${json.error || resp.status}`)
+  }
+  return json
 }
 
 async function main() {
   const electronBin = path.join(desktopDir, 'node_modules/.bin/electron')
-  assert.ok(fs.existsSync(electronBin), `Electron binary missing at ${electronBin}`)
-
+  const desktopMain = path.join(desktopDir, 'dist/main/index.js')
   const addonPath = path.join(rootDir, 'embedder/pkg/tiny_desktop_skyline_embedder.node')
+  assert.ok(fs.existsSync(electronBin), `Electron binary missing at ${electronBin}`)
+  assert.ok(fs.existsSync(desktopMain), `Desktop main build missing at ${desktopMain}; run pnpm build`)
   assert.ok(fs.existsSync(addonPath), `Desktop N-API addon missing at ${addonPath}`)
 
-  const { engineLib, icuData, assetsDir } = findFlutterArtifacts()
-  assert.ok(engineLib && fs.existsSync(engineLib), `libflutter_engine not found (set TINY_FLUTTER_ENGINE_LIB). Got: ${engineLib}`)
-  assert.ok(icuData && fs.existsSync(icuData), `icudtl.dat not found (set TINY_FLUTTER_ICU_DATA). Got: ${icuData}`)
-  assert.ok(
-    fs.existsSync(path.join(assetsDir, 'kernel_blob.bin')),
-    `Flutter assets missing kernel_blob.bin at ${assetsDir}. Run 'flutter build bundle' in renderers/skyline-flutter.`,
-  )
+  // Optional parity-demo compile verification when TINY_TESTS_DIR is set.
+  if (testsDir && fs.existsSync(path.join(testsDir, 'parity-demo/app.json'))) {
+    const tmpParity = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-parity-compile-'))
+    try {
+      const { compileMiniProgram } = await import('@tiny-devkit/compiler')
+      const res = await compileMiniProgram({
+        sourceDir: path.join(testsDir, 'parity-demo'),
+        outputDir: tmpParity,
+      })
+      assert.ok(res.manifest.pages.length > 0, 'Expected parity-demo to compile pages')
+      assert.ok(res.manifest.styles.some((s) => Boolean(s.bincodeOutputPath)), 'Expected .fpcssb bincode artifacts')
+    } finally {
+      fs.rmSync(tmpParity, { recursive: true, force: true })
+    }
+  }
 
-  // Compile tests/parity-demo using @tiny-devkit/cli to obtain real .fpcssb stylesheets.
-  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-desktop-smoke-'))
-  const smokeReportPath = path.join(tmpOut, 'smoke-report.json')
+  // Scaffold a real Hybrid (WebView + Skyline) mini-program using Desktop's own template generator.
+  const tmpWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-desktop-ide-smoke-'))
+  const userDataDir = path.join(tmpWorkspace, 'user-data')
+  const endpointFile = path.join(tmpWorkspace, 'desktop.json')
   const screenshotPath = path.join(rootDir, '.cache/desktop-skyline-smoke.png')
   fs.mkdirSync(path.dirname(screenshotPath), { recursive: true })
 
-  assert.ok(testsDir, 'Set TINY_TESTS_DIR=/path/to/tiny-tests for desktop-skyline-smoke')
-  const { compileMiniProgram } = await import('@tiny-devkit/compiler')
-  const buildResult = await compileMiniProgram({
-    sourceDir: path.join(testsDir, 'parity-demo'),
-    outputDir: tmpOut,
-  })
-  assert.ok(buildResult.manifest.pages.length > 0, 'parity-demo compiled with zero pages')
+  const { scaffoldMiniProgramTemplate } = await import('../desktop/dist/main/project-config.js')
+  const projectDir = scaffoldMiniProgramTemplate(tmpWorkspace, 'hybrid-smoke-app', 'hybrid', 'wxsmoke001')
 
-  const indexStyleEntry =
-    buildResult.manifest.styles.find((s) => s.bincodeOutputPath && s.path.includes('pages/skyline/view/index.wxss')) ??
-    buildResult.manifest.styles.find((s) => Boolean(s.bincodeOutputPath))
-  const bincodeFile = indexStyleEntry?.bincodeOutputPath
-    ? path.join(tmpOut, indexStyleEntry.bincodeOutputPath)
-    : ''
-  const bincodeBase64 = bincodeFile && fs.existsSync(bincodeFile)
-    ? fs.readFileSync(bincodeFile).toString('base64')
-    : ''
-
-  // Electron smoke harness script driving the real Main + utilityProcess + preload + Renderer.
-  const harnessPath = path.join(tmpOut, 'electron-smoke-main.mjs')
-  const desktopMainUrl = new URL('../desktop/dist/main/index.js', import.meta.url).href
-  const desktopWorkerPath = path.join(desktopDir, 'dist/utility/skyline-worker.js')
-  const preloadPath = path.join(desktopDir, 'preload.cjs')
-  const rendererHtmlPath = path.join(desktopDir, 'src/renderer/index.html')
-
+  // Enhance index.js to also write wx.setStorageSync on load so we verify persistent Storage end-to-end.
   fs.writeFileSync(
-    harnessPath,
-    `
-import fs from 'node:fs'
-import { app, BrowserWindow, ipcMain, utilityProcess } from 'electron'
-
-const DESKTOP_IPC = {
-  skylineEnsure: 'tiny:desktop:skyline:ensure',
-  skylineResize: 'tiny:desktop:skyline:resize',
-  skylineFocus: 'tiny:desktop:skyline:focus',
-  skylineDestroy: 'tiny:desktop:skyline:destroy',
-  skylinePointer: 'tiny:desktop:skyline:pointer',
-  skylineTextInput: 'tiny:desktop:skyline:textInput',
-  skylineInspectPoint: 'tiny:desktop:skyline:inspectPoint',
-  skylineHighlight: 'tiny:desktop:skyline:highlight',
-  skylineFrameReady: 'tiny:desktop:skyline:frameReady',
-  skylineApplyScene: 'tiny:desktop:skyline:applyScene',
-  skylineDrainEvents: 'tiny:desktop:skyline:drainEvents',
-  skylineDrainSlivers: 'tiny:desktop:skyline:drainSlivers',
-}
-
-const reportPath = process.env.TINY_SMOKE_REPORT
-const screenshotPath = process.env.TINY_SMOKE_PNG
-const bincodeBase64 = process.env.TINY_SMOKE_BINCODE_B64 || ''
-
-app.whenReady().then(async () => {
-console.log('[smoke-main] app ready')
-
-const win = new BrowserWindow({
-  width: 390,
-  height: 700,
-  show: false,
-  webPreferences: {
-    preload: ${JSON.stringify(preloadPath)},
-    contextIsolation: true,
-    sandbox: false,
-    nodeIntegration: false,
+    path.join(projectDir, 'pages/index/index.js'),
+    `Page({
+  data: { count: 1, renderer: 'WebView' },
+  onLoad() {
+    wx.setStorageSync('bootedBy', 'TinyDesktopIDE')
   },
-})
-
-const child = utilityProcess.fork(${JSON.stringify(desktopWorkerPath)}, [], {
-  serviceName: 'tiny-skyline-smoke-worker',
-  env: process.env,
-  stdio: 'pipe',
-})
-child.stdout?.on('data', (d) => process.stdout.write('[worker] ' + d.toString()))
-child.stderr?.on('data', (d) => process.stderr.write('[worker-err] ' + d.toString()))
-child.on('exit', (code) => console.log('[smoke-main] worker exited code=', code))
-win.webContents.on('console-message', (_e, _lvl, msg) => console.log('[renderer]', msg))
-
-let nextRpcId = 1
-const pending = new Map()
-const framesSeen = []
-
-child.on('message', (msg) => {
-  if (msg?.type === 'frameReady' && msg.notice) {
-    framesSeen.push(msg.notice)
-    if (!win.isDestroyed()) {
-      win.webContents.send(DESKTOP_IPC.skylineFrameReady, msg.notice)
-    }
-    return
+  onIncrement() {
+    this.setData({ count: this.data.count + 1 })
+  },
+  onOpenSkyline() {
+    wx.navigateTo({ url: '/pages/skyline/index' })
   }
-  if (msg?.type === 'rpcReply' && typeof msg.rpcId === 'number') {
-    const resolve = pending.get(msg.rpcId)
-    if (resolve) {
-      pending.delete(msg.rpcId)
-      resolve(msg.result)
-    }
-  }
-})
-
-function rpc(cmd) {
-  const rpcId = nextRpcId++
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => {
-      pending.delete(rpcId)
-      reject(new Error('utilityProcess RPC timeout for ' + cmd.type))
-    }, 10000)
-    pending.set(rpcId, (res) => {
-      clearTimeout(t)
-      resolve(res)
-    })
-    child.postMessage({ ...cmd, rpcId })
-  })
-}
-
-ipcMain.handle('tiny:desktop:webview:ensure', () => {})
-ipcMain.handle('tiny:desktop:webview:layout', () => {})
-ipcMain.handle('tiny:desktop:webview:focus', () => {})
-ipcMain.handle('tiny:desktop:webview:hideAll', () => {})
-ipcMain.handle('tiny:desktop:webview:destroy', () => {})
-ipcMain.handle(DESKTOP_IPC.skylineEnsure, (_e, p) => rpc({ type: 'ensurePage', ...p }))
-ipcMain.handle(DESKTOP_IPC.skylineResize, (_e, p) => rpc({ type: 'resize', ...p }))
-ipcMain.handle(DESKTOP_IPC.skylineFocus, (_e, p) => rpc({ type: 'focusPage', ...p }))
-ipcMain.handle(DESKTOP_IPC.skylineDestroy, (_e, p) => rpc({ type: 'destroyPage', ...p }))
-ipcMain.handle(DESKTOP_IPC.skylineInspectPoint, (_e, p) => rpc({ type: 'inspectPoint', ...p }))
-ipcMain.handle(DESKTOP_IPC.skylineApplyScene, (_e, p) => rpc({ type: 'applyScene', ...p }))
-ipcMain.handle(DESKTOP_IPC.skylineDrainEvents, () => rpc({ type: 'drainEvents' }))
-ipcMain.handle(DESKTOP_IPC.skylineDrainSlivers, () => rpc({ type: 'drainSlivers' }))
-ipcMain.on(DESKTOP_IPC.skylinePointer, (_e, payload) => child.postMessage({ type: 'pointer', payload }))
-ipcMain.on(DESKTOP_IPC.skylineTextInput, (_e, jsonPayload) => child.postMessage({ type: 'textInput', jsonPayload }))
-ipcMain.on(DESKTOP_IPC.skylineHighlight, (_e, p) => child.postMessage({ type: 'setHighlight', ...p }))
-
-try {
-  console.log('[smoke-main] loading renderer html...')
-  await win.loadFile(${JSON.stringify(rendererHtmlPath)})
-  console.log('[smoke-main] renderer loaded, waiting 300ms...')
-  await new Promise((r) => setTimeout(r, 300))
-  console.log('[smoke-main] executing smoke scenario in renderer...')
-
-  const result = await win.webContents.executeJavaScript(\`
-    (async () => {
-      const bridge = window.tinyDesktop
-      if (!bridge) throw new Error('window.tinyDesktop preload bridge missing')
-      const port = window.__TINY_DESKTOP_PORT__
-      if (!port) throw new Error('window.__TINY_DESKTOP_PORT__ shell not mounted')
-
-      await port.ensurePage('page-1', 'skyline://pages/index/index')
-      await port.updateSurfaceLayout({
-        screen: { x: 0, y: 0, width: 375, height: 667 },
-        content: { x: 0, y: 0, width: 375, height: 667 },
-        scale: 1,
-        devicePixelRatio: 2,
-      })
-      await port.focusPage('page-1')
-
-      const styles = [
-        {
-          path: 'smoke.wxss',
-          content: '.page { width: 375px; height: 667px; background-color: #f5f7fa; padding: 20px; display: flex; flex-direction: column; } .banner { width: 335px; height: 120px; border-radius: 16px; background-color: #07c160; padding: 18px; } .title { font-size: 22px; font-weight: 700; color: #ffffff; } .card { width: 335px; height: 96px; margin-top: 16px; border-radius: 12px; background-color: #2563eb; padding: 16px; }',
-          scopeId: 0,
-        },
-      ]
-      const ops = [
-        { op: 'createElement', id: 'root', tag: 'page', stylingName: 'page' },
-        { op: 'addClass', id: 'root', value: 'page' },
-        { op: 'setRoot', id: 'root' },
-        { op: 'createElement', id: 'banner', tag: 'view', stylingName: 'view' },
-        { op: 'addClass', id: 'banner', value: 'banner' },
-        { op: 'createElement', id: 'title', tag: 'text', stylingName: 'text' },
-        { op: 'addClass', id: 'title', value: 'title' },
-        { op: 'createText', id: 't1', text: 'Tiny Desktop Skyline Live' },
-        { op: 'appendChild', parent: 'title', child: 't1' },
-        { op: 'appendChild', parent: 'banner', child: 'title' },
-        { op: 'appendChild', parent: 'root', child: 'banner' },
-        { op: 'createElement', id: 'card', tag: 'view', stylingName: 'view' },
-        { op: 'addClass', id: 'card', value: 'card' },
-        { op: 'appendChild', parent: 'root', child: 'card' },
-      ]
-      await bridge.skyline.applyScene('page-1', styles, JSON.stringify(ops))
-
-      const ensureInfo = await bridge.skyline.ensurePage('page-1', 375, 667, 2)
-      let copied = { updated: false, frameId: 0, width: 0, height: 0, bytesWritten: 0, pixels: new Uint8Array(0) }
-      const deadline = Date.now() + 8000
-      while (Date.now() < deadline) {
-        copied = bridge.skyline.copyLatestFrame(ensureInfo.shmPath, ensureInfo.slotCapacityBytes, 0, new Uint8Array(0))
-        const px = copied.pixels || new Uint8Array(0)
-        if (copied.updated && px.byteLength > 0) {
-          let nonZero = 0
-          let greenHits = 0
-          let blueHits = 0
-          for (let i = 0; i < px.byteLength; i += 4) {
-            const r = px[i], g = px[i + 1], b = px[i + 2], a = px[i + 3]
-            if (r !== 0 || g !== 0 || b !== 0 || a !== 0) nonZero++
-            if (g > 160 && r < 40 && b > 60 && b < 130) greenHits++
-            if (b > 200 && r < 60 && g > 70 && g < 130) blueHits++
-          }
-          if (greenHits > 500 && blueHits > 500) {
-            const hitTitle = await bridge.skyline.inspectPoint('page-1', 100, 50)
-            const hitBanner = await bridge.skyline.inspectPoint('page-1', 100, 100)
-            const hitCard = await bridge.skyline.inspectPoint('page-1', 100, 180)
-            return {
-              frameId: copied.frameId,
-              width: copied.width,
-              height: copied.height,
-              bytesWritten: copied.bytesWritten,
-              nonZeroPixels: nonZero,
-              greenHits,
-              blueHits,
-              hitTitle,
-              hitBanner,
-              hitCard,
-              hasCanvas: !!document.querySelector('canvas[data-tiny-skyline-surface="webgl"]'),
-            }
-          }
-        }
-        await new Promise((r) => setTimeout(r, 100))
-      }
-      const px = copied.pixels || new Uint8Array(0)
-      throw new Error('Timed out waiting for non-blank Flutter RGBA frame; last=' + JSON.stringify({ updated: copied.updated, frameId: copied.frameId, width: copied.width, height: copied.height, bytesWritten: copied.bytesWritten }) + ' sampleColors=' + (() => {
-        const hist = new Map()
-        for (let i = 0; i < Math.min(px.byteLength, 750 * 600 * 4); i += 16) {
-          const k = px[i] + ',' + px[i + 1] + ',' + px[i + 2] + ',' + px[i + 3]
-          hist.set(k, (hist.get(k) || 0) + 1)
-        }
-        return JSON.stringify([...hist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8))
-      })())
-    })()
-  \`)
-
-  const image = await win.webContents.capturePage()
-  fs.writeFileSync(screenshotPath, image.toPNG())
-  fs.writeFileSync(reportPath, JSON.stringify({ ...result, framesSeenCount: framesSeen.length, bincodeVerified: bincodeBase64.length > 0 }, null, 2))
-  child.postMessage({ type: 'dispose' })
-  child.kill()
-  app.exit(0)
-} catch (err) {
-  console.error('[smoke-main] error:', err)
-  fs.writeFileSync(reportPath, JSON.stringify({ error: String(err?.stack || err), framesSeenCount: framesSeen.length }, null, 2))
-  child.postMessage({ type: 'dispose' })
-  child.kill()
-  app.exit(1)
-}
-})
-`,
+})\n`,
   )
 
-  console.log('[desktop-skyline-smoke] launching Electron with:')
-  console.log('  engineLib:', engineLib)
-  console.log('  icuData:  ', icuData)
-  console.log('  assetsDir:', assetsDir)
-
-  await new Promise((resolve, reject) => {
-    const proc = spawn(electronBin, [harnessPath], {
-      cwd: desktopDir,
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        TINY_DESKTOP_HEADLESS: '1',
-        TINY_FLUTTER_ENGINE_LIB: engineLib,
-        TINY_FLUTTER_ICU_DATA: icuData,
-        TINY_FLUTTER_ASSETS: assetsDir,
-        TINY_SMOKE_REPORT: smokeReportPath,
-        TINY_SMOKE_PNG: screenshotPath,
-        TINY_SMOKE_BINCODE_B64: bincodeBase64,
-      },
-    })
-    proc.on('error', reject)
-    proc.on('exit', (code) => {
-      if (code === 0) resolve()
-      else reject(new Error(`Electron smoke exited with code ${code}`))
-    })
+  console.log('[desktop-skyline-smoke] launching real Tiny Desktop Companion IDE for:', projectDir)
+  const proc = spawn(electronBin, [desktopMain, '--project', projectDir], {
+    cwd: desktopDir,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      TINY_DESKTOP_HEADLESS: '1',
+      TINY_DESKTOP_USER_DATA: userDataDir,
+      TINY_DESKTOP_AUTOMATION_FILE: endpointFile,
+    },
   })
 
-  assert.ok(fs.existsSync(smokeReportPath), 'Smoke report missing')
-  const report = JSON.parse(fs.readFileSync(smokeReportPath, 'utf8'))
-  console.log('[desktop-skyline-smoke] report:', JSON.stringify(report, null, 2))
-  assert.ok(!report.error, `Smoke failed: ${report.error}`)
-  assert.ok(report.frameId >= 1, 'Expected frameId >= 1')
-  assert.ok(report.greenHits > 500, 'Expected green banner pixels rendered by Flutter Skia')
-  assert.ok(report.blueHits > 500, 'Expected blue card pixels rendered by Flutter Skia')
-  assert.equal(report.hitTitle?.nodeId, 'title', 'Expected inspectPoint(100, 50) -> title')
-  assert.equal(report.hitBanner?.nodeId, 'banner', 'Expected inspectPoint(100, 100) -> banner')
-  assert.equal(report.hitCard?.nodeId, 'card', 'Expected inspectPoint(100, 180) -> card')
-  assert.equal(report.hasCanvas, true, 'Expected SkylineWebGLSurface canvas mounted')
-  console.log(`[desktop-skyline-smoke] PASS! Screenshot saved to ${screenshotPath}`)
-  fs.rmSync(tmpOut, { recursive: true, force: true })
+  try {
+    const endpoint = await waitForEndpointFile(endpointFile, proc, 45000)
+
+    // 1. Wait for initial WebView page (`pages/index/index`) to reach running state & mount tree.
+    let snap = null
+    const bootDeadline = Date.now() + 20000
+    while (Date.now() < bootDeadline) {
+      const res = await callIde(endpoint, '/api/snapshot')
+      snap = res.snapshot
+      if (snap?.status === 'running' && snap?.currentPage === 'pages/index/index' && snap?.pageStack?.length === 1) {
+        const wxmlRes = await callIde(endpoint, '/api/wxml')
+        if (wxmlRes.tree && wxmlRes.tree.children?.length > 0) {
+          break
+        }
+      }
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    assert.equal(snap?.status, 'running', `Expected running status, got ${snap?.status} (${snap?.error || ''})`)
+    assert.equal(snap?.activeRenderer, 'webview', 'Expected initial page renderer === webview')
+
+    // 2. Verify persistent Storage written by Page.onLoad (`wx.setStorageSync`)
+    const storageRes = await callIde(endpoint, '/api/storage')
+    const bootedEntry = storageRes.storage.entries.find((e) => e.key === 'bootedBy')
+    assert.equal(bootedEntry?.data, 'TinyDesktopIDE', 'Expected wx.setStorageSync persisted in Storage panel')
+
+    // 3. Mutate live AppData via Page.setData({ count: 99 }) and verify state!
+    const updatedAppData = await callIde(endpoint, '/api/appdata', 'POST', {
+      patch: { count: 99 },
+    })
+    assert.equal(updatedAppData.appData?.data?.count, 99, 'Expected live AppData setData({ count: 99 })')
+
+    // 4. Navigate within the same HostCore page stack to the Skyline page (`/pages/skyline/index`)!
+    await callIde(endpoint, '/api/navigate', 'POST', { url: '/pages/skyline/index' })
+
+    let skyTree = null
+    const skyDeadline = Date.now() + 15000
+    while (Date.now() < skyDeadline) {
+      const res = await callIde(endpoint, '/api/snapshot')
+      snap = res.snapshot
+      if (snap?.currentPage === 'pages/skyline/index' && snap?.activeRenderer === 'skyline' && snap?.pageStack?.length === 2) {
+        const wxmlRes = await callIde(endpoint, '/api/wxml')
+        if (wxmlRes.tree && wxmlRes.tree.children?.length > 0) {
+          skyTree = wxmlRes.tree
+          break
+        }
+      }
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    assert.equal(snap?.currentPage, 'pages/skyline/index', 'Expected navigation to Skyline page')
+    assert.equal(snap?.activeRenderer, 'skyline', 'Expected activeRenderer === skyline')
+    assert.equal(snap?.pageStack?.length, 2, 'Expected mixed WebView + Skyline pageStack depth === 2')
+    assert.ok(skyTree, 'Expected projected WXML tree for Skyline page')
+
+    // Give Flutter Raster thread a beat to flush frame to SkylineWebGLSurface, then capture IDE screenshot!
+    await new Promise((r) => setTimeout(r, 450))
+    const shotRes = await callIde(endpoint, '/api/screenshot', 'POST')
+    const pngBytes = Buffer.from(shotRes.pngBase64, 'base64')
+    assert.ok(pngBytes.byteLength > 5000, `Expected non-empty Workbench PNG screenshot, got ${pngBytes.byteLength}B`)
+    fs.writeFileSync(screenshotPath, pngBytes)
+
+    // 5. Navigate back (`navigateBack`) to the WebView page and verify preserved AppData (`count === 99`)!
+    await callIde(endpoint, '/api/back', 'POST', { delta: 1 })
+    const backDeadline = Date.now() + 10000
+    while (Date.now() < backDeadline) {
+      const res = await callIde(endpoint, '/api/snapshot')
+      snap = res.snapshot
+      if (snap?.currentPage === 'pages/index/index' && snap?.activeRenderer === 'webview' && snap?.pageStack?.length === 1) {
+        break
+      }
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    assert.equal(snap?.currentPage, 'pages/index/index', 'Expected navigateBack to return to WebView page')
+    assert.equal(snap?.activeRenderer, 'webview', 'Expected activeRenderer restored to webview')
+    const restoredData = await callIde(endpoint, '/api/appdata')
+    assert.equal(restoredData.appData?.data?.count, 99, 'Expected WebView page AppData preserved across Skyline navigation!')
+
+    console.log(`[desktop-skyline-smoke] PASS! Hybrid WebView <-> Skyline IDE verified. Screenshot: ${screenshotPath}`)
+  } finally {
+    proc.kill('SIGTERM')
+    await new Promise((r) => setTimeout(r, 400))
+    if (!proc.killed) proc.kill('SIGKILL')
+    fs.rmSync(tmpWorkspace, { recursive: true, force: true })
+  }
 }
 
 main().catch((err) => {

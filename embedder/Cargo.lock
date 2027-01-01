@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-skyline-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "float-pigment-css",
  "float-pigment-forest",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-skyline-ffi"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",

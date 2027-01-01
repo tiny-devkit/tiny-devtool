@@ -8,6 +8,7 @@
   z-index: 4;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", sans-serif;
   user-select: none;
+  transition: background-color 280ms ease, color 280ms ease;
 }
 
 .td-host-statusbar {
@@ -149,10 +150,20 @@
   outline-offset: 2px;
 }
 
-.td-nav-title {
+.td-nav-center {
   position: absolute;
-  right: 108px;
-  left: 108px;
+  right: 92px;
+  left: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.td-nav-title {
+  min-width: 0;
   overflow: hidden;
   font-size: 16px;
   font-weight: 600;
@@ -171,15 +182,14 @@
 }
 
 .td-nav-loading {
-  position: absolute;
-  right: 108px;
-  width: 14px;
-  height: 14px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  opacity: 0.55;
-  animation: td-nav-spin 0.8s linear infinite;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  opacity: 0.78;
+  animation: td-nav-spin 0.9s steps(12, end) infinite;
 }
 
 @keyframes td-nav-spin {

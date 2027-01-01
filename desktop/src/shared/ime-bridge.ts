@@ -1,6 +1,6 @@
 /**
  * Flutter `flutter/textinput` JSON platform-message encoder for the desktop
- * transparent 1x1 `<textarea>` IME shim (ADR-0036 Phase 4).
+ * transparent 1x1 `<textarea>` IME shim (ADR-0036 Phase 4 & ADR-0039).
  *
  * Mirrors WeChat DevTools' IME shim so CJK composition, backspace, selection,
  * and Enter submit drive Dart's `SkylineInputOverlay` (`EditableText`) seamlessly.
@@ -50,6 +50,7 @@ export type ImeShimState = {
   composing: boolean
   composingStart: number
   composingEnd: number
+  multiline: boolean
 }
 
 /**
@@ -62,12 +63,18 @@ export class DesktopImeController {
     composing: false,
     composingStart: -1,
     composingEnd: -1,
+    multiline: false,
   }
 
   constructor(private readonly send: (jsonPayload: string) => void) {}
 
-  setClientId(clientId: number): void {
+  setClientId(clientId: number, multiline = false): void {
     this.state.clientId = Math.max(1, clientId)
+    this.state.multiline = multiline
+  }
+
+  isMultiline(): boolean {
+    return this.state.multiline
   }
 
   onCompositionStart(cursorOffset: number): void {
@@ -118,12 +125,12 @@ export class DesktopImeController {
     )
   }
 
-  onEnterKey(multiline: boolean): void {
+  onEnterKey(shiftKey: boolean): void {
     if (this.state.composing) return
     this.send(
       encodePerformTextInputAction(
         this.state.clientId,
-        multiline ? 'TextInputAction.newline' : 'TextInputAction.done',
+        (shiftKey || this.state.multiline) ? 'TextInputAction.newline' : 'TextInputAction.done',
       ),
     )
   }

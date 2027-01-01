@@ -1,0 +1,28 @@
+appId: dev.tinydevkit.devtools
+productName: Tiny DevTools
+copyright: Copyright © Tiny Devkit
+asar: true
+asarUnpack:
+  - "**/tiny_desktop_skyline_embedder.node"
+  - "**/tiny_host_core_wasm_bg.wasm"
+  - "dist/preload-cjs/**"
+  - "dist/utility/**"
+files:
+  - "assets/**"
+  - "dist/**"
+  - "host-runtime/dist/**"
+  - "package.json"
+extraResources:
+  - from: ".cache/skyline-runtime"
+    to: "skyline"
+    filter:
+      - "**/*"
+mac:
+  icon: assets/icon.png
+  category: public.app-category.developer-tools
+  target:
+    - dir
+    - dmg
+  darkModeSupport: true
+dmg:
+  title: "${productName}"

@@ -3,5 +3,7 @@ fn main() {
     {
         // Allow Node-API `napi_*` symbols to resolve dynamically from the host Node.js / Electron binary.
         println!("cargo:rustc-cdylib-link-arg=-Wl,-undefined,dynamic_lookup");
+        // Link macOS built-in JavaScriptCore.framework for synchronous UI-thread Skyline Worklets (ADR-0039).
+        println!("cargo:rustc-link-lib=framework=JavaScriptCore");
     }
 }

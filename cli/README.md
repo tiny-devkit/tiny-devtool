@@ -2,20 +2,27 @@
 
 Mini-program CLI and dev server backed by `@tiny-devkit/compiler`: source directory → glass-easel runtime artifacts, versioned manifest, and a bundled local debugger UI.
 
-The package exposes the `tiny` CLI (`tiny build`, `tiny dev`) and re-exports `compileMiniProgram` and compiler types from `@tiny-devkit/compiler`.
+The package exposes the `tiny` CLI (`tiny build`, `tiny dev`, `tiny open`, `tiny ide`) and re-exports `compileMiniProgram` and compiler types from `@tiny-devkit/compiler`.
 
 ```bash
 tiny build ./miniprogram --out public/miniprogram
-tiny dev ./miniprogram            # debugger on http://127.0.0.1:5189
+tiny dev ./miniprogram            # debugger on http://127.0.0.1:5189 (WS HMR + CDP)
+tiny dev ./miniprogram --lan      # bind 0.0.0.0 + print Tiny Explorer QR code
+tiny open ./miniprogram           # open/focus project in Tiny Desktop DevTools
+tiny ide status                   # query running Tiny Desktop DevTools session
 ```
 
-`tiny dev` starts the full Tiny devtool in single-project mode: Console,
-Lifecycle, Elements, simulator and native chrome, with the current project
-opened automatically. It compiles into a temporary directory, watches the
-project, sends successful rebuilds to the active debugger session, and shows
-build failures in the terminal and in a debugger overlay. `--out <dir>` keeps
-the artifacts at a fixed location, and `--port` / `--host` / `--no-typecheck`
-are supported.
+`tiny dev` starts the Tiny Web devtool in single-project mode with incremental
+three-tier HMR (`/__tiny_dev/ws`), optional `--lan` QR code preview for iOS /
+Android `Tiny Explorer`, and standard CDP endpoints (`/json/list`,
+`/devtools/page/<id>`). `--out <dir>` keeps artifacts at a fixed location, and
+`--port` / `--host` / `--lan` / `--no-typecheck` are supported.
+
+`tiny open [project]` launches or focuses a project window in
+`@tiny-devkit/devtool-desktop`, and `tiny ide <subcommand>` drives its local
+automation endpoint (`~/.tiny-devtool/desktop.json`) for `status`, `open`,
+`reload`, `compile`, `navigate`, `back`, `screenshot`, `wxml`, `appdata`,
+`console`, `network`, `storage`, `tap`, and `input`.
 
 ## Usage
 
@@ -67,9 +74,10 @@ separate step.
 
 Source layout:
 
-- `src/index.ts` — public barrel (re-exports `compileMiniProgram` and types from `@tiny-devkit/compiler`, plus CLI helpers)
-- `src/cli.ts` — CLI command parsing (`tiny build`, `tiny dev`) and output
-- `src/dev.ts` — watch server, runtime artifact routes, devtool shell serving and rebuild/error SSE
+- `src/index.ts` — public barrel (re-exports `compileMiniProgram` and types from `@tiny-devkit/compiler`, plus CLI & desktop IDE helpers)
+- `src/cli.ts` — CLI command parsing (`tiny build`, `tiny dev`, `tiny open`, `tiny ide`) and output
+- `src/dev.ts` — incremental watch server (`/__tiny_dev/ws`), `--lan` QR preview, Perfetto receiver, CDP discovery, and bundled devtool shell serving
+- `src/ide.ts` — client for `@tiny-devkit/devtool-desktop`'s local automation RPC (`~/.tiny-devtool/desktop.json`)
 - `src/format.ts` — diagnostic formatting for terminal output
 
 The core compiler pipeline itself lives in `@tiny-devkit/compiler` (`tiny-devkit/tiny`, `packages/compiler`).

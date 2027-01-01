@@ -2,6 +2,7 @@ import {
   FLUTTER_POINTER_PHASE,
   FLUTTER_POINTER_SIGNAL,
   type DesktopSkylineFrameNotice,
+  type DesktopSkylineImeNotice,
   type DesktopSkylinePointerPayload,
   type TinyDesktopBridge,
 } from '../shared/protocol.js'
@@ -51,12 +52,12 @@ export function mapClientPointToLogical(
 }
 
 /**
- * WebGL `<canvas>` compositor + pointer/wheel/IME event forwarder for desktop
- * Skyline pages (ADR-0036 Phase 4).
+ * WebGL `<canvas>` compositor + rAF-coalesced pointer/wheel/IME event forwarder
+ * for desktop Skyline pages (ADR-0036 Phase 4 & ADR-0039).
  *
  * Pulls double-buffered RGBA8888 frames from the `"TSFM"` shared memory file
- * into a reused staging `Uint8Array` (V8-sandbox safe) and uploads via
- * `gl.texImage2D` without touching native OS child windows.
+ * via persistent `fd` at display vsync cadence and uploads via `gl.texSubImage2D`
+ * / `gl.texImage2D` with zero native child-window z-order issues.
  */
 export class SkylineWebGLSurface {
   private readonly bridge: TinyDesktopBridge['skyline']
@@ -71,10 +72,16 @@ export class SkylineWebGLSurface {
   private shmPath = ''
   private slotCapacityBytes = 0
   private lastFrameId = 0
-  private stagingBuffer = new Uint8Array(0)
+  private uploadedWidth = 0
+  private uploadedHeight = 0
   private scale = 1
   private visible = false
   private pointerDown = false
+  private cachedRect: SurfaceClientRect | null = null
+  private frameRafId: number | null = null
+  private inputRafId: number | null = null
+  private pendingMove: { clientX: number; clientY: number } | null = null
+  private pendingWheel: { clientX: number; clientY: number; dx: number; dy: number } | null = null
 
   constructor(container: HTMLElement, bridge: TinyDesktopBridge['skyline']) {
     this.bridge = bridge
@@ -101,37 +108,85 @@ export class SkylineWebGLSurface {
       this.bridge.sendTextInput(json)
     })
 
-    this.gl = this.canvas.getContext('webgl', { alpha: false, premultipliedAlpha: false })
+    this.gl = this.canvas.getContext('webgl', {
+      alpha: false,
+      premultipliedAlpha: false,
+      preserveDrawingBuffer: true,
+    })
     if (this.gl) {
       this.texture = this.initWebGL(this.gl)
     }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => {
+        this.cachedRect = null
+      })
+      ro.observe(this.canvas)
+      this.cleanups.push(() => ro.disconnect())
+    }
+    const onWinResize = (): void => {
+      this.cachedRect = null
+    }
+    window.addEventListener('resize', onWinResize)
+    this.cleanups.push(() => window.removeEventListener('resize', onWinResize))
 
     this.bindInputEvents()
     this.cleanups.push(
       this.bridge.onFrameReady((notice: DesktopSkylineFrameNotice) => {
         this.shmPath = notice.shmPath
         this.slotCapacityBytes = notice.slotCapacityBytes
-        this.pullAndDrawLatestFrame()
+        this.scheduleFrameDraw()
       }),
     )
+    if (typeof this.bridge.onImeNotice === 'function') {
+      this.cleanups.push(
+        this.bridge.onImeNotice((ime: DesktopSkylineImeNotice) => {
+          if (ime.focused) {
+            this.imeController.setClientId(ime.clientId ?? 1, Boolean(ime.multiline))
+            if (typeof ime.value === 'string' && this.imeTextarea.value !== ime.value) {
+              this.imeTextarea.value = ime.value
+              this.imeTextarea.selectionStart = ime.value.length
+              this.imeTextarea.selectionEnd = ime.value.length
+            }
+            this.imeTextarea.focus()
+          } else {
+            this.imeTextarea.blur()
+          }
+        }),
+      )
+    }
   }
 
   setSharedMemoryTarget(shmPath: string, slotCapacityBytes: number): void {
-    this.shmPath = shmPath
+    if (this.shmPath !== shmPath) {
+      this.shmPath = shmPath
+      this.lastFrameId = 0
+    }
     this.slotCapacityBytes = slotCapacityBytes
-    this.lastFrameId = 0
   }
 
   setActivePage(pageId: string): void {
-    this.activePageId = pageId
+    if (this.activePageId !== pageId) {
+      this.activePageId = pageId
+      this.clearSurface()
+    }
+  }
+
+  private clearSurface(): void {
+    if (!this.gl) return
+    const gl = this.gl
+    gl.clearColor(1, 1, 1, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
   }
 
   setScale(scale: number): void {
     this.scale = scale > 0 ? scale : 1
+    this.cachedRect = null
   }
 
   setVisible(visible: boolean): void {
     this.visible = visible
+    this.cachedRect = null
     this.canvas.style.display = visible ? 'block' : 'none'
     if (visible) this.pullAndDrawLatestFrame()
   }
@@ -140,18 +195,22 @@ export class SkylineWebGLSurface {
     this.imeTextarea.focus()
   }
 
+  private scheduleFrameDraw(): void {
+    if (!this.visible || this.frameRafId !== null) return
+    this.frameRafId = requestAnimationFrame(() => {
+      this.frameRafId = null
+      this.pullAndDrawLatestFrame()
+    })
+  }
+
   pullAndDrawLatestFrame(): boolean {
     if (!this.visible || !this.shmPath || this.slotCapacityBytes <= 0) return false
-    if (this.stagingBuffer.byteLength < this.slotCapacityBytes) {
-      this.stagingBuffer = new Uint8Array(this.slotCapacityBytes)
-    }
     const res = this.bridge.copyLatestFrame(
       this.shmPath,
       this.slotCapacityBytes,
       this.lastFrameId,
-      this.stagingBuffer,
     )
-    if (!res.updated || res.width <= 0 || res.height <= 0) return false
+    if (!res.updated || res.width <= 0 || res.height <= 0 || !res.pixels) return false
 
     this.lastFrameId = res.frameId
     if (this.canvas.width !== res.width || this.canvas.height !== res.height) {
@@ -160,29 +219,64 @@ export class SkylineWebGLSurface {
     }
     if (this.gl && this.texture) {
       const gl = this.gl
-      const frameBytes = res.pixels ?? this.stagingBuffer.subarray(0, res.width * res.height * 4)
+      const byteLen = res.width * res.height * 4
+      const frameBytes = res.pixels.byteLength === byteLen
+        ? res.pixels
+        : res.pixels.subarray(0, byteLen)
       gl.viewport(0, 0, res.width, res.height)
       gl.bindTexture(gl.TEXTURE_2D, this.texture)
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        res.width,
-        res.height,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        frameBytes.subarray(0, res.width * res.height * 4),
-      )
+      if (this.uploadedWidth === res.width && this.uploadedHeight === res.height) {
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          res.width,
+          res.height,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          frameBytes,
+        )
+      } else {
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          res.width,
+          res.height,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          frameBytes,
+        )
+        this.uploadedWidth = res.width
+        this.uploadedHeight = res.height
+      }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }
     return true
   }
 
   dispose(): void {
+    if (this.frameRafId !== null) {
+      cancelAnimationFrame(this.frameRafId)
+      this.frameRafId = null
+    }
+    if (this.inputRafId !== null) {
+      cancelAnimationFrame(this.inputRafId)
+      this.inputRafId = null
+    }
     for (const off of this.cleanups.splice(0)) off()
     this.canvas.remove()
     this.imeTextarea.remove()
+  }
+
+  private getSurfaceRect(): SurfaceClientRect {
+    if (!this.cachedRect) {
+      const r = this.canvas.getBoundingClientRect()
+      this.cachedRect = { left: r.left, top: r.top, width: r.width, height: r.height }
+    }
+    return this.cachedRect
   }
 
   private initWebGL(gl: WebGLRenderingContext): WebGLTexture | null {
@@ -238,7 +332,7 @@ export class SkylineWebGLSurface {
       signalKind: number = FLUTTER_POINTER_SIGNAL.none,
     ): void => {
       if (!this.visible || !this.activePageId) return
-      const rect = this.canvas.getBoundingClientRect()
+      const rect = this.getSurfaceRect()
       const pt = mapClientPointToLogical(clientX, clientY, rect, this.scale)
       const payload: DesktopSkylinePointerPayload = {
         pageId: this.activePageId,
@@ -253,37 +347,81 @@ export class SkylineWebGLSurface {
       this.bridge.sendPointer(payload)
     }
 
+    const flushPendingInputs = (): void => {
+      this.inputRafId = null
+      const move = this.pendingMove
+      if (move) {
+        this.pendingMove = null
+        emitPointer(FLUTTER_POINTER_PHASE.move, move.clientX, move.clientY)
+      }
+      const wheel = this.pendingWheel
+      if (wheel) {
+        this.pendingWheel = null
+        if (Math.abs(wheel.dx) > 0.01 || Math.abs(wheel.dy) > 0.01) {
+          emitPointer(
+            FLUTTER_POINTER_PHASE.hover,
+            wheel.clientX,
+            wheel.clientY,
+            wheel.dx,
+            wheel.dy,
+            FLUTTER_POINTER_SIGNAL.scroll,
+          )
+        }
+      }
+    }
+
+    const scheduleInputFlush = (): void => {
+      if (this.inputRafId !== null) return
+      this.inputRafId = requestAnimationFrame(flushPendingInputs)
+    }
+
     const onDown = (e: PointerEvent): void => {
       this.pointerDown = true
+      this.cachedRect = null
+      this.canvas.setPointerCapture?.(e.pointerId)
       emitPointer(FLUTTER_POINTER_PHASE.down, e.clientX, e.clientY)
     }
     const onMove = (e: PointerEvent): void => {
-      emitPointer(
-        this.pointerDown ? FLUTTER_POINTER_PHASE.move : FLUTTER_POINTER_PHASE.hover,
-        e.clientX,
-        e.clientY,
-      )
+      // Mobile Skyline pages do not consume idle mouse hover; only forward active drags
+      // coalesced at display vsync so moving the cursor never floods IPC.
+      if (!this.pointerDown) return
+      this.pendingMove = { clientX: e.clientX, clientY: e.clientY }
+      scheduleInputFlush()
     }
     const onUp = (e: PointerEvent): void => {
       if (!this.pointerDown) return
+      if (this.pendingMove) {
+        const m = this.pendingMove
+        this.pendingMove = null
+        emitPointer(FLUTTER_POINTER_PHASE.move, m.clientX, m.clientY)
+      }
       this.pointerDown = false
+      this.canvas.releasePointerCapture?.(e.pointerId)
       emitPointer(FLUTTER_POINTER_PHASE.up, e.clientX, e.clientY)
     }
     const onCancel = (e: PointerEvent): void => {
       if (!this.pointerDown) return
+      this.pendingMove = null
       this.pointerDown = false
+      this.canvas.releasePointerCapture?.(e.pointerId)
       emitPointer(FLUTTER_POINTER_PHASE.cancel, e.clientX, e.clientY)
     }
     const onWheel = (e: WheelEvent): void => {
       e.preventDefault()
-      emitPointer(
-        FLUTTER_POINTER_PHASE.hover,
-        e.clientX,
-        e.clientY,
-        e.deltaX,
-        e.deltaY,
-        FLUTTER_POINTER_SIGNAL.scroll,
-      )
+      if (this.pendingWheel) {
+        this.pendingWheel.clientX = e.clientX
+        this.pendingWheel.clientY = e.clientY
+        this.pendingWheel.dx += e.deltaX
+        this.pendingWheel.dy += e.deltaY
+      } else {
+        this.pendingWheel = {
+          clientX: e.clientX,
+          clientY: e.clientY,
+          dx: e.deltaX,
+          dy: e.deltaY,
+        }
+      }
+      scheduleInputFlush()
     }
 
     this.canvas.addEventListener('pointerdown', onDown)
@@ -317,6 +455,9 @@ export class SkylineWebGLSurface {
     }
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Enter') {
+        if (!this.imeController.isMultiline() && !e.shiftKey) {
+          e.preventDefault()
+        }
         this.imeController.onEnterKey(e.shiftKey)
       }
     }

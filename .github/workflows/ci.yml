@@ -17,7 +17,7 @@ env:
 
 jobs:
   build-and-test:
-    name: Build & unit tests
+    name: Build, unit tests & tiny dev smoke (Linux)
     runs-on: ubuntu-latest
     steps:
       - name: Resolve sibling refs
@@ -104,9 +104,12 @@ jobs:
             - 'tiny-host/packages/*'
             - 'tiny-web/host'
             - 'tiny-web/sdk'
+            - 'tiny-devtool'
             - 'tiny-devtool/cli'
             - 'tiny-devtool/web'
             - 'tiny-devtool/simulator'
+            - 'tiny-devtool/desktop'
+            - 'tiny-devtool/embedder'
           linkWorkspacePackages: true
           preferWorkspacePackages: true
           verifyDepsBeforeRun: false
@@ -116,11 +119,200 @@ jobs:
           EOF
       - name: Install workspace
         run: pnpm install --no-frozen-lockfile
-      - name: Build CLI, simulator, and devtool UI
+      - name: Build CLI, simulator, desktop Companion IDE, and bundled devtool UI
         env:
           pnpm_config_verify_deps_before_run: 'false'
         run: |
-          pnpm --filter @tiny-devkit/cli... --filter devtool^... build
+          pnpm --filter @tiny-devkit/cli... --filter devtool^... --filter @tiny-devkit/host-native... --filter @tiny-devkit/host-core-wasm... --filter @tiny-devkit/devtool-desktop build
           node tiny-devtool/scripts/build-devtool-ui.mjs
-      - name: Run unit tests
-        run: pnpm --filter @tiny-devkit/cli --filter @tiny-devkit/devtool-simulator --filter devtool test
+      - name: Run unit tests (cli, simulator, web, desktop)
+        run: pnpm --filter @tiny-devkit/cli --filter @tiny-devkit/devtool-simulator --filter devtool --filter @tiny-devkit/devtool-desktop test
+      - name: Run tiny dev browser smoke
+        run: node tiny-devtool/scripts/tiny-dev-smoke.mjs
+
+  desktop-macos:
+    name: Desktop Companion IDE & Skyline smoke (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Resolve sibling refs
+        id: sibling-refs
+        env:
+          HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
+          FALLBACK_CORE_REF: ${{ env.TINY_CORE_REF }}
+          FALLBACK_HOST_REF: ${{ env.TINY_HOST_REF }}
+          FALLBACK_WEB_REF: ${{ env.TINY_WEB_REF }}
+        run: |
+          resolve_ref() {
+            local repo="$1"
+            local fallback="$2"
+            if [ -n "$HEAD_BRANCH" ] && [ "$HEAD_BRANCH" != "$fallback" ]; then
+              if git ls-remote --exit-code --heads "https://github.com/${repo}.git" "refs/heads/${HEAD_BRANCH}" >/dev/null 2>&1; then
+                echo "$HEAD_BRANCH"
+                return
+              fi
+            fi
+            echo "$fallback"
+          }
+          tiny_ref="$(resolve_ref tiny-devkit/tiny "$FALLBACK_CORE_REF")"
+          host_ref="$(resolve_ref tiny-devkit/tiny-host "$FALLBACK_HOST_REF")"
+          web_ref="$(resolve_ref tiny-devkit/tiny-web "$FALLBACK_WEB_REF")"
+          echo "tiny=$tiny_ref" >> "$GITHUB_OUTPUT"
+          echo "tiny_host=$host_ref" >> "$GITHUB_OUTPUT"
+          echo "tiny_web=$web_ref" >> "$GITHUB_OUTPUT"
+          echo "Resolved sibling refs: tiny=${tiny_ref}, tiny-host=${host_ref}, tiny-web=${web_ref}"
+      - name: Checkout tiny-devtool
+        uses: actions/checkout@v4
+        with:
+          path: tiny-devtool
+      - name: Checkout tiny
+        uses: actions/checkout@v4
+        with:
+          repository: tiny-devkit/tiny
+          ref: ${{ steps.sibling-refs.outputs.tiny }}
+          path: tiny
+      - name: Checkout tiny-host
+        uses: actions/checkout@v4
+        with:
+          repository: tiny-devkit/tiny-host
+          ref: ${{ steps.sibling-refs.outputs.tiny_host }}
+          path: tiny-host
+      - name: Checkout tiny-web
+        uses: actions/checkout@v4
+        with:
+          repository: tiny-devkit/tiny-web
+          ref: ${{ steps.sibling-refs.outputs.tiny_web }}
+          path: tiny-web
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack
+        env:
+          WASM_PACK_VERSION: v0.14.0
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          if [ "$arch" = "arm64" ]; then
+            target="aarch64-apple-darwin"
+          else
+            target="x86_64-apple-darwin"
+          fi
+          archive="wasm-pack-${WASM_PACK_VERSION}-${target}.tar.gz"
+          curl -sSfL "https://github.com/rustwasm/wasm-pack/releases/download/${WASM_PACK_VERSION}/${archive}" -o "/tmp/${archive}"
+          tar -xzf "/tmp/${archive}" -C /tmp
+          mkdir -p "$HOME/.cargo/bin"
+          install -m 755 "/tmp/wasm-pack-${WASM_PACK_VERSION}-${target}/wasm-pack" "$HOME/.cargo/bin/wasm-pack"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/wasm-pack" --version
+      - name: Install wasm-bindgen
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepare macOS FlutterEmbedder & skyline-flutter bundle
+        env:
+          PUB_HOSTED_URL: https://pub.dev
+          FLUTTER_STORAGE_BASE_URL: https://storage.googleapis.com
+        run: |
+          set -euo pipefail
+          flutter precache --macos
+          arch="$(uname -m)"
+          if [ "$arch" = "arm64" ]; then
+            darwin_arch="darwin-arm64"
+          else
+            darwin_arch="darwin-x64"
+          fi
+          engine_dir="$FLUTTER_ROOT/bin/cache/artifacts/engine/${darwin_arch}"
+          fw_dir="${engine_dir}/FlutterEmbedder.framework"
+          if [ ! -e "${fw_dir}/Versions/A/FlutterEmbedder" ] && [ ! -e "${fw_dir}/FlutterEmbedder" ]; then
+            engine_rev="$(flutter --version --machine | node -e "const raw = require('node:fs').readFileSync(0, 'utf8'); const start = raw.indexOf('{'); const d = JSON.parse(start >= 0 ? raw.slice(start) : raw); console.log(d.engineRevision || '')")"
+            if [ -z "$engine_rev" ]; then
+              echo "Failed to resolve Flutter engineRevision" >&2
+              exit 1
+            fi
+            mkdir -p "$engine_dir"
+            zip_path="/tmp/FlutterEmbedder.framework.zip"
+            curl -sSfL "https://storage.googleapis.com/flutter_infra_release/flutter/${engine_rev}/${darwin_arch}/FlutterEmbedder.framework.zip" -o "$zip_path"
+            rm -rf "$fw_dir"
+            mkdir -p "$fw_dir"
+            unzip -q "$zip_path" -d "$fw_dir"
+            if [ -d "${fw_dir}/FlutterEmbedder.framework" ]; then
+              mv "${fw_dir}/FlutterEmbedder.framework" "${fw_dir}.nested"
+              rm -rf "$fw_dir"
+              mv "${fw_dir}.nested" "$fw_dir"
+            fi
+            rm -f "$zip_path"
+          fi
+          ls -la "$fw_dir"
+          (cd tiny/renderers/skyline-flutter && flutter build bundle)
+      - name: Configure meta-workspace
+        run: |
+          rm -f tiny/pnpm-workspace.yaml tiny/pnpm-lock.yaml tiny-host/pnpm-workspace.yaml
+          cat <<'EOF' > pnpm-workspace.yaml
+          packages:
+            - 'tiny/packages/*'
+            - 'tiny/components/*'
+            - 'tiny/renderers/webview'
+            - 'tiny/native/host-core-wasm'
+            - 'tiny/native/skyline-css-wasm'
+            - 'tiny-host/packages/*'
+            - 'tiny-web/host'
+            - 'tiny-web/sdk'
+            - 'tiny-devtool/cli'
+            - 'tiny-devtool/simulator'
+            - 'tiny-devtool/desktop'
+            - 'tiny-devtool/embedder'
+          linkWorkspacePackages: true
+          preferWorkspacePackages: true
+          verifyDepsBeforeRun: false
+          allowBuilds:
+            electron: true
+            esbuild: true
+            wasm-pack: true
+          EOF
+      - name: Install workspace
+        run: pnpm install --no-frozen-lockfile
+      - name: Run embedder Rust unit tests (JSCore Worklet & TSFM mmap)
+        env:
+          TINY_CORE_DIR: ${{ github.workspace }}/tiny
+        run: node tiny-devtool/embedder/build-addon.mjs --test
+      - name: Build release embedder N-API addon
+        env:
+          TINY_CORE_DIR: ${{ github.workspace }}/tiny
+        run: node tiny-devtool/embedder/build-addon.mjs
+      - name: Build Desktop Companion IDE & dependencies
+        env:
+          pnpm_config_verify_deps_before_run: 'false'
+        run: pnpm --filter @tiny-devkit/cli... --filter @tiny-devkit/host-native... --filter @tiny-devkit/host-core-wasm... --filter @tiny-devkit/devtool-simulator... --filter @tiny-devkit/devtool-desktop build
+      - name: Stage macOS Skyline runtime artifacts
+        env:
+          TINY_CORE_DIR: ${{ github.workspace }}/tiny
+        run: |
+          set -euo pipefail
+          node tiny-devtool/scripts/prepare-macos-skyline.mjs
+          test -e tiny-devtool/desktop/.cache/skyline-runtime/icudtl.dat
+          test -e tiny-devtool/desktop/.cache/skyline-runtime/flutter_assets/kernel_blob.bin
+          test -d tiny-devtool/desktop/.cache/skyline-runtime/FlutterEmbedder.framework
+      - name: Run Desktop Companion IDE unit tests (with native addon & JSCore)
+        run: pnpm --filter @tiny-devkit/devtool-desktop test
+      - name: Run Electron + Flutter Skyline hybrid smoke test
+        env:
+          TINY_CORE_DIR: ${{ github.workspace }}/tiny
+        run: node tiny-devtool/scripts/desktop-skyline-smoke.mjs
+      - name: Upload Desktop Skyline smoke screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-skyline-smoke-screenshot
+          path: tiny-devtool/.cache/desktop-skyline-smoke.png
+          if-no-files-found: ignore

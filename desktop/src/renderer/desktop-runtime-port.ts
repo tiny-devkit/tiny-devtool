@@ -9,15 +9,19 @@ export interface SkylineSurfaceController {
   dispose(): void
 }
 
+export interface DesktopGuestWebViewSurfaceHost {
+  ensurePage(pageId: string, url: string): Promise<void> | void
+  updateLayout(layout: SimulatorSurfaceLayout): Promise<void> | void
+  focusPage(pageId: string): Promise<void> | void
+  hideAll(): Promise<void> | void
+  destroyPage(pageId: string): Promise<void> | void
+}
+
 /**
  * Unified desktop `SimulatorRuntimePort` seamlessly routing each mini-program
- * page to either:
- * - Electron `WebContentsView` (`renderer === 'webview'`), or
+ * page inside `SimulatorStage` to either:
+ * - DOM Guest `<webview>` (`renderer === 'webview'`), or
  * - Headless Flutter Embedder + WebGL `<canvas>` (`renderer === 'skyline'`).
- *
- * Ensures mixed WebView <-> Skyline navigation stacks share the exact same
- * `@tiny-devkit/devtool-simulator` device chrome, safe-area scaling, tabBar, and
- * WXML Elements inspection surface.
  */
 export class DesktopHybridRuntimePort implements SimulatorRuntimePort {
   private readonly pageRenderers = new Map<string, DesktopRendererKind>()
@@ -30,7 +34,8 @@ export class DesktopHybridRuntimePort implements SimulatorRuntimePort {
   }
 
   constructor(
-    private readonly bridge: TinyDesktopBridge,
+    private readonly skylineBridge: TinyDesktopBridge['skyline'],
+    private readonly webviewHost: DesktopGuestWebViewSurfaceHost,
     private readonly skylineSurface: SkylineSurfaceController,
     private readonly resolveRenderer: (pageId: string, url: string) => DesktopRendererKind,
     private readonly onHostEvent?: (name: string, payload?: unknown, pageId?: string) => boolean,
@@ -41,7 +46,7 @@ export class DesktopHybridRuntimePort implements SimulatorRuntimePort {
     const kind = this.resolveRenderer(pageId, url)
     this.pageRenderers.set(pageId, kind)
     if (kind === 'skyline') {
-      const info = await this.bridge.skyline.ensurePage(
+      const info = await this.skylineBridge.ensurePage(
         pageId,
         this.lastLayout.content.width,
         this.lastLayout.content.height,
@@ -49,7 +54,7 @@ export class DesktopHybridRuntimePort implements SimulatorRuntimePort {
       )
       this.skylineSurface.setSharedMemoryTarget(info.shmPath, info.slotCapacityBytes)
     } else {
-      await this.bridge.webview.ensurePage(pageId, url)
+      await this.webviewHost.ensurePage(pageId, url)
     }
   }
 
@@ -57,8 +62,8 @@ export class DesktopHybridRuntimePort implements SimulatorRuntimePort {
     this.lastLayout = layout
     this.skylineSurface.setScale(layout.scale)
     await Promise.all([
-      this.bridge.webview.updateLayout(layout),
-      this.bridge.skyline.resize(
+      this.webviewHost.updateLayout(layout),
+      this.skylineBridge.resize(
         layout.content.width,
         layout.content.height,
         layout.devicePixelRatio,
@@ -70,13 +75,13 @@ export class DesktopHybridRuntimePort implements SimulatorRuntimePort {
     this.activePageId = pageId
     const kind = this.pageRenderers.get(pageId) ?? 'webview'
     if (kind === 'skyline') {
-      await this.bridge.webview.hideAll()
-      await this.bridge.skyline.focusPage(pageId)
+      await this.webviewHost.hideAll()
+      await this.skylineBridge.focusPage(pageId)
       this.skylineSurface.setActivePage(pageId)
       this.skylineSurface.setVisible(true)
     } else {
       this.skylineSurface.setVisible(false)
-      await this.bridge.webview.focusPage(pageId)
+      await this.webviewHost.focusPage(pageId)
     }
   }
 
@@ -96,15 +101,15 @@ export class DesktopHybridRuntimePort implements SimulatorRuntimePort {
       this.skylineSurface.setVisible(false)
     }
     if (kind === 'skyline') {
-      await this.bridge.skyline.destroyPage(pageId)
+      await this.skylineBridge.destroyPage(pageId)
     } else if (kind === 'webview') {
-      await this.bridge.webview.destroyPage(pageId)
+      await this.webviewHost.destroyPage(pageId)
     }
   }
 
   highlightInspectorNode(pageId: string, nodeId: number, visible: boolean): void {
     if (this.pageRenderers.get(pageId) === 'skyline') {
-      this.bridge.skyline.setHighlight(pageId, nodeId, visible)
+      this.skylineBridge.setHighlight(pageId, nodeId, visible)
     }
   }
 

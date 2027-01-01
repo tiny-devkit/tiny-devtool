@@ -1,9 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './HostControlsMenu.css';
 
-// WeChat-style capsule: dots open host controls, the right ring sends the app
-// to the background and returns to the app launcher.
-function HostControlsMenu({ enabled, onBackground, onReload, onShare, shareEnabled = true }) {
+// WeChat-style capsule: dots open host controls (or custom host bottom sheet via
+// `onMenuClick`), the right ring sends the app to the background.
+function HostControlsMenu({
+  enabled,
+  onBackground,
+  onReload,
+  onShare,
+  shareEnabled = true,
+  onMenuClick,
+  recording = false,
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
   const controlsRef = useRef(null);
 
@@ -29,12 +37,23 @@ function HostControlsMenu({ enabled, onBackground, onReload, onShare, shareEnabl
           className="td-capsule-menu"
           disabled={!enabled}
           aria-label="Host controls"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          title="Host controls"
-          onClick={() => setMenuOpen((open) => !open)}
+          aria-haspopup={onMenuClick ? 'dialog' : 'menu'}
+          aria-expanded={onMenuClick ? undefined : menuOpen}
+          title="更多"
+          onClick={() => {
+            if (onMenuClick) {
+              onMenuClick();
+            } else {
+              setMenuOpen((open) => !open);
+            }
+          }}
         >
-          <span className="td-capsule-dots" aria-hidden="true"><i /><i /><i /></span>
+          <span
+            className={recording ? 'td-capsule-dots is-recording' : 'td-capsule-dots'}
+            aria-hidden="true"
+          >
+            <i /><i /><i />
+          </span>
         </button>
         {onBackground ? (
           <>
@@ -44,7 +63,7 @@ function HostControlsMenu({ enabled, onBackground, onReload, onShare, shareEnabl
               className="td-capsule-background"
               disabled={!enabled}
               aria-label="Background app"
-              title="Background app and open the app list"
+              title="退回后台"
               onClick={onBackground}
             >
               <span className="td-capsule-ring" aria-hidden="true" />
@@ -52,7 +71,7 @@ function HostControlsMenu({ enabled, onBackground, onReload, onShare, shareEnabl
           </>
         ) : null}
       </div>
-      {menuOpen ? (
+      {!onMenuClick && menuOpen ? (
         <div className="td-nav-menu" role="menu">
           <div className="td-nav-menu-head">Host controls</div>
           {onBackground ? (
