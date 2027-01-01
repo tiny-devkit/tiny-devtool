@@ -226,13 +226,7 @@ jobs:
         run: |
           set -euo pipefail
           flutter precache --macos
-          arch="$(uname -m)"
-          if [ "$arch" = "arm64" ]; then
-            darwin_arch="darwin-arm64"
-          else
-            darwin_arch="darwin-x64"
-          fi
-          engine_dir="$FLUTTER_ROOT/bin/cache/artifacts/engine/${darwin_arch}"
+          engine_dir="$FLUTTER_ROOT/bin/cache/artifacts/engine/darwin-x64"
           fw_dir="${engine_dir}/FlutterEmbedder.framework"
           if [ ! -e "${fw_dir}/Versions/A/FlutterEmbedder" ] && [ ! -e "${fw_dir}/FlutterEmbedder" ]; then
             engine_rev="$(flutter --version --machine | node -e "const raw = require('node:fs').readFileSync(0, 'utf8'); const start = raw.indexOf('{'); const d = JSON.parse(start >= 0 ? raw.slice(start) : raw); console.log(d.engineRevision || '')")"
@@ -242,7 +236,10 @@ jobs:
             fi
             mkdir -p "$engine_dir"
             zip_path="/tmp/FlutterEmbedder.framework.zip"
-            curl -sSfL "https://storage.googleapis.com/flutter_infra_release/flutter/${engine_rev}/${darwin_arch}/FlutterEmbedder.framework.zip" -o "$zip_path"
+            # Flutter publishes the macOS universal (arm64 + x86_64) FlutterEmbedder.framework under darwin-x64.
+            if ! curl -sSfL "https://storage.googleapis.com/flutter_infra_release/flutter/${engine_rev}/darwin-x64/FlutterEmbedder.framework.zip" -o "$zip_path"; then
+              curl -sSfL "https://storage.googleapis.com/flutter_infra_release/flutter/${engine_rev}/darwin-arm64/FlutterEmbedder.framework.zip" -o "$zip_path"
+            fi
             rm -rf "$fw_dir"
             mkdir -p "$fw_dir"
             unzip -q "$zip_path" -d "$fw_dir"
