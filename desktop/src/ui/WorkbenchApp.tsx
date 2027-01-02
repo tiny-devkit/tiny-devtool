@@ -38,6 +38,15 @@ export default function WorkbenchApp() {
     })
   }, [bridge])
 
+  const debuggerVisible = snapshot?.debuggerVisible !== false
+
+  useEffect(() => {
+    if (!debuggerVisible) {
+      setPickMode(false)
+      setHighlightRect(null)
+    }
+  }, [debuggerVisible])
+
   if (!snapshot) {
     return (
       <div className="td-ide-loading">
@@ -61,8 +70,12 @@ export default function WorkbenchApp() {
     setActiveModal('qr')
   }
 
+  const toggleDebugger = () => {
+    void bridge?.session.setDebuggerVisible(!debuggerVisible)
+  }
+
   return (
-    <div className="td-ide-workbench">
+    <div className={debuggerVisible ? 'td-ide-workbench' : 'td-ide-workbench is-sim-only'}>
       {/* macOS hiddenInset Top Toolbar */}
       <header className="td-ide-topbar">
         <div className="td-ide-topbar-left">
@@ -73,107 +86,192 @@ export default function WorkbenchApp() {
             title="打开项目启动器"
             onClick={() => void bridge?.launcher.showLauncherWindow()}
           >
-            ☰ 项目
+            {debuggerVisible ? '☰ 项目' : '☰'}
           </button>
           <strong className="td-ide-proj-title">{snapshot.projectName}</strong>
-          <span className={snapshot.activeRenderer === 'skyline' ? 'td-pill td-pill--skyline' : 'td-pill td-pill--webview'}>
-            {snapshot.activeRenderer === 'skyline' ? 'Skyline' : 'WebView'}
-          </span>
-          {snapshot.lastHmr ? (
-            <span className="td-pill td-pill--good" title={snapshot.lastHmr.changedFiles.join(', ')}>
-              HMR [{snapshot.lastHmr.kind}] {snapshot.lastHmr.durationMs}ms
-            </span>
+          {debuggerVisible ? (
+            <>
+              <span className={snapshot.activeRenderer === 'skyline' ? 'td-pill td-pill--skyline' : 'td-pill td-pill--webview'}>
+                {snapshot.activeRenderer === 'skyline' ? 'Skyline' : 'WebView'}
+              </span>
+              {snapshot.lastHmr ? (
+                <span className="td-pill td-pill--good" title={snapshot.lastHmr.changedFiles.join(', ')}>
+                  HMR [{snapshot.lastHmr.kind}] {snapshot.lastHmr.durationMs}ms
+                </span>
+              ) : null}
+            </>
           ) : null}
         </div>
 
-        <div className="td-ide-topbar-center">
-          <button
-            type="button"
-            className="td-ide-btn td-ide-btn--primary"
-            onClick={() => void bridge?.session.compile()}
-          >
-            编译
-          </button>
-          <button
-            type="button"
-            className="td-ide-btn"
-            onClick={() => void bridge?.session.reload()}
-          >
-            重载
-          </button>
+        {debuggerVisible ? (
+          <div className="td-ide-topbar-center">
+            <button
+              type="button"
+              className="td-ide-btn td-ide-btn--primary"
+              onClick={() => void bridge?.session.compile()}
+            >
+              编译
+            </button>
+            <button
+              type="button"
+              className="td-ide-btn"
+              onClick={() => void bridge?.session.reload()}
+            >
+              重载
+            </button>
 
-          <select
-            className="td-ide-select"
-            value={snapshot.activeConditionId}
-            onChange={(e) => {
-              const val = e.target.value
-              if (val === '__add__') {
-                setCondPath(snapshot.currentPage || snapshot.pages[0]?.path || 'pages/index/index')
-                setActiveModal('condition')
-              } else {
-                void bridge?.session.selectCondition(val)
-              }
-            }}
-          >
-            <option value="default">普通编译 (首页)</option>
-            {snapshot.compileConditions.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.pathName})
-              </option>
-            ))}
-            <option value="__add__">+ 添加自定义编译条件…</option>
-          </select>
+            <select
+              className="td-ide-select"
+              value={snapshot.activeConditionId}
+              onChange={(e) => {
+                const val = e.target.value
+                if (val === '__add__') {
+                  setCondPath(snapshot.currentPage || snapshot.pages[0]?.path || 'pages/index/index')
+                  setActiveModal('condition')
+                } else {
+                  void bridge?.session.selectCondition(val)
+                }
+              }}
+            >
+              <option value="default">普通编译 (首页)</option>
+              {snapshot.compileConditions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.pathName})
+                </option>
+              ))}
+              <option value="__add__">+ 添加自定义编译条件…</option>
+            </select>
 
-          <select
-            className="td-ide-select"
-            value={snapshot.deviceId}
-            onChange={(e) => void bridge?.session.selectDevice(e.target.value)}
-          >
-            {PREVIEW_DEVICES.map((d: { id: string; label: string }) => (
-              <option key={d.id} value={d.id}>{d.label}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="td-ide-btn"
-            title="旋转模拟器横竖屏"
-            onClick={() => void bridge?.session.rotateDevice()}
-          >
-            {snapshot.orientation === 'portrait' ? '竖屏' : '横屏'}
-          </button>
-        </div>
+            <select
+              className="td-ide-select"
+              value={snapshot.deviceId}
+              onChange={(e) => void bridge?.session.selectDevice(e.target.value)}
+            >
+              {PREVIEW_DEVICES.map((d: { id: string; label: string }) => (
+                <option key={d.id} value={d.id}>{d.label}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="td-ide-btn"
+              title="旋转模拟器横竖屏"
+              onClick={() => void bridge?.session.rotateDevice()}
+            >
+              {snapshot.orientation === 'portrait' ? '竖屏' : '横屏'}
+            </button>
+          </div>
+        ) : null}
 
         <div className="td-ide-topbar-right">
+          {debuggerVisible ? (
+            <>
+              <button
+                type="button"
+                className="td-ide-btn"
+                title={`在 ${snapshot.preferredEditor} 中打开项目或当前页面`}
+                onClick={() => void bridge?.session.openInEditor()}
+              >
+                编辑器打开 ↗
+              </button>
+              <button type="button" className="td-ide-btn" onClick={openQrPreview}>
+                真机预览
+              </button>
+              <button
+                type="button"
+                className="td-ide-btn"
+                onClick={() => setActiveModal(activeModal === 'clear' ? 'none' : 'clear')}
+              >
+                清缓存
+              </button>
+              <button type="button" className="td-ide-btn" onClick={openDetails}>
+                详情
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="td-ide-btn td-ide-btn--xs td-ide-btn--primary"
+                onClick={() => void bridge?.session.compile()}
+              >
+                编译
+              </button>
+              <button
+                type="button"
+                className="td-ide-btn td-ide-btn--xs"
+                onClick={() => void bridge?.session.reload()}
+              >
+                重载
+              </button>
+            </>
+          )}
           <button
             type="button"
-            className="td-ide-btn"
-            title={`在 ${snapshot.preferredEditor} 中打开项目或当前页面`}
-            onClick={() => void bridge?.session.openInEditor()}
+            className={debuggerVisible ? 'td-ide-btn td-ide-btn--toggle is-active' : 'td-ide-btn td-ide-btn--xs td-ide-btn--toggle'}
+            title={debuggerVisible ? '隐藏调试器，切换为纯模拟器模式 (⌘⌥I)' : '展开调试器面板 (⌘⌥I)'}
+            aria-pressed={debuggerVisible}
+            onClick={toggleDebugger}
           >
-            编辑器打开 ↗
-          </button>
-          <button type="button" className="td-ide-btn" onClick={openQrPreview}>
-            真机预览
-          </button>
-          <button
-            type="button"
-            className="td-ide-btn"
-            onClick={() => setActiveModal(activeModal === 'clear' ? 'none' : 'clear')}
-          >
-            清缓存
-          </button>
-          <button type="button" className="td-ide-btn" onClick={openDetails}>
-            详情
+            <span className="td-toggle-dot" aria-hidden="true" />
+            调试器
           </button>
         </div>
       </header>
 
-      {/* Main Split Workspace: Left Simulator | Right Dual-Track Debugger */}
+      {/* Compact secondary control bar when running in Simulator-only mode */}
+      {!debuggerVisible ? (
+        <div className="td-ide-sim-subbar">
+          <div className="td-ide-row">
+            <select
+              className="td-ide-select td-ide-select--xs"
+              value={snapshot.deviceId}
+              onChange={(e) => void bridge?.session.selectDevice(e.target.value)}
+            >
+              {PREVIEW_DEVICES.map((d: { id: string; label: string }) => (
+                <option key={d.id} value={d.id}>{d.label}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="td-ide-btn td-ide-btn--xs"
+              title="旋转模拟器横竖屏"
+              onClick={() => void bridge?.session.rotateDevice()}
+            >
+              {snapshot.orientation === 'portrait' ? '竖屏' : '横屏'}
+            </button>
+          </div>
+          <div className="td-ide-row">
+            <button
+              type="button"
+              className="td-ide-btn td-ide-btn--xs"
+              title={`在 ${snapshot.preferredEditor} 中打开项目或当前页面`}
+              onClick={() => void bridge?.session.openInEditor()}
+            >
+              编辑器 ↗
+            </button>
+            <button type="button" className="td-ide-btn td-ide-btn--xs" onClick={openQrPreview}>
+              预览
+            </button>
+            <button
+              type="button"
+              className="td-ide-btn td-ide-btn--xs"
+              onClick={() => setActiveModal(activeModal === 'clear' ? 'none' : 'clear')}
+            >
+              清缓存
+            </button>
+            <button type="button" className="td-ide-btn td-ide-btn--xs" onClick={openDetails}>
+              详情
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Main Split Workspace: Left Simulator | Right Dual-Track Debugger (optional) */}
       <div className="td-ide-workspace">
         <DesktopSimulatorPane
           snapshot={snapshot}
-          pickMode={pickMode}
-          highlightRect={highlightRect}
+          pickMode={debuggerVisible && pickMode}
+          highlightRect={debuggerVisible ? highlightRect : null}
           highlightLabel={highlightLabel}
           onHoverInspectRect={(rect, label) => {
             setHighlightRect(rect)
@@ -186,28 +284,30 @@ export default function WorkbenchApp() {
           }}
         />
 
-        <DebuggerDock
-          snapshot={snapshot}
-          activeTab={activeTab}
-          onTabChange={(t) => {
-            setActiveTab(t)
-            if (t !== 'wxml') setHighlightRect(null)
-          }}
-          pickMode={pickMode}
-          onTogglePickMode={() => {
-            const next = !pickMode
-            setPickMode(next)
-            if (next) setActiveTab('wxml')
-            else setHighlightRect(null)
-          }}
-          selectedNodeId={selectedNodeId}
-          onSelectNodeId={setSelectedNodeId}
-          onHighlightBox={(rect, label) => {
-            setHighlightRect(rect)
-            setHighlightLabel(label)
-          }}
-          overlayOccludingNative={activeModal !== 'none'}
-        />
+        {debuggerVisible ? (
+          <DebuggerDock
+            snapshot={snapshot}
+            activeTab={activeTab}
+            onTabChange={(t) => {
+              setActiveTab(t)
+              if (t !== 'wxml') setHighlightRect(null)
+            }}
+            pickMode={pickMode}
+            onTogglePickMode={() => {
+              const next = !pickMode
+              setPickMode(next)
+              if (next) setActiveTab('wxml')
+              else setHighlightRect(null)
+            }}
+            selectedNodeId={selectedNodeId}
+            onSelectNodeId={setSelectedNodeId}
+            onHighlightBox={(rect, label) => {
+              setHighlightRect(rect)
+              setHighlightLabel(label)
+            }}
+            overlayOccludingNative={activeModal !== 'none'}
+          />
+        ) : null}
       </div>
 
       {/* Topbar Modals / Drawers */}

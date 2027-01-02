@@ -33,6 +33,7 @@ const bridge: TinyDesktopBridge = {
       ipcRenderer.invoke(DESKTOP_IPC.launcherCreateTemplate, { parentDir, name, template, appId }),
     removeRecent: (projectDir) => ipcRenderer.invoke(DESKTOP_IPC.launcherRemoveRecent, { projectDir }),
     setPreferredEditor: (editor) => ipcRenderer.invoke(DESKTOP_IPC.launcherSetEditor, { editor }),
+    setDebuggerVisible: (visible) => ipcRenderer.invoke(DESKTOP_IPC.launcherSetDebuggerVisible, { visible }),
     showLauncherWindow: () => ipcRenderer.invoke(DESKTOP_IPC.launcherShowWindow),
   },
   session: {
@@ -64,6 +65,7 @@ const bridge: TinyDesktopBridge = {
     selectCondition: (conditionId) => ipcRenderer.invoke(DESKTOP_IPC.sessionSelectCondition, { conditionId }),
     getDetails: () => ipcRenderer.invoke(DESKTOP_IPC.sessionGetDetails),
     setUrlCheck: (enabled) => ipcRenderer.invoke(DESKTOP_IPC.sessionSetUrlCheck, { enabled }),
+    setDebuggerVisible: (visible) => ipcRenderer.invoke(DESKTOP_IPC.sessionSetDebuggerVisible, { visible }),
     toggleLanPreview: (enabled) => ipcRenderer.invoke(DESKTOP_IPC.sessionToggleLanPreview, { enabled }),
     openInEditor: (target) => ipcRenderer.invoke(DESKTOP_IPC.sessionOpenInEditor, target ?? {}),
   },

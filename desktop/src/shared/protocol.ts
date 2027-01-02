@@ -131,6 +131,7 @@ export type LauncherSnapshot = {
   fixtureProjects: Array<{ id: string; name: string; projectDir: string; description: string }>
   preferredEditor: ExternalEditorKind
   availableEditors: ExternalEditorKind[]
+  debuggerVisible: boolean
 }
 
 export type DesktopPageEntry = {
@@ -356,6 +357,7 @@ export type DesktopSessionSnapshot = {
   lifecycle: DesktopLifecycleEntry[]
   skylineShm: { shmPath: string; slotCapacityBytes: number } | null
   debuggerPaused: { reason: string; scriptUrl?: string; lineNumber?: number } | null
+  debuggerVisible: boolean
   devtoolsTarget: NativeDevToolsTargetKind
   devtoolsUndocked: boolean
   availableDevtoolsTargets: Array<{ id: string; label: string; kind: 'service' | 'webview' }>
@@ -434,6 +436,7 @@ export const DESKTOP_IPC = {
   launcherCreateTemplate: 'tiny:desktop:launcher:createTemplate',
   launcherRemoveRecent: 'tiny:desktop:launcher:removeRecent',
   launcherSetEditor: 'tiny:desktop:launcher:setEditor',
+  launcherSetDebuggerVisible: 'tiny:desktop:launcher:setDebuggerVisible',
   launcherShowWindow: 'tiny:desktop:launcher:showWindow',
 
   // Workbench session lifecycle & navigation
@@ -459,6 +462,7 @@ export const DESKTOP_IPC = {
   sessionSelectCondition: 'tiny:desktop:session:selectCondition',
   sessionGetDetails: 'tiny:desktop:session:getDetails',
   sessionSetUrlCheck: 'tiny:desktop:session:setUrlCheck',
+  sessionSetDebuggerVisible: 'tiny:desktop:session:setDebuggerVisible',
   sessionToggleLanPreview: 'tiny:desktop:session:toggleLanPreview',
   sessionOpenInEditor: 'tiny:desktop:session:openInEditor',
 
@@ -551,6 +555,7 @@ export interface TinyDesktopBridge {
     createTemplate(parentDir: string, name: string, template: ProjectTemplateKind, appId?: string): Promise<{ ok: boolean; projectDir?: string; error?: string }>
     removeRecent(projectDir: string): Promise<LauncherSnapshot>
     setPreferredEditor(editor: ExternalEditorKind): Promise<LauncherSnapshot>
+    setDebuggerVisible(visible: boolean): Promise<LauncherSnapshot>
     showLauncherWindow(): Promise<void>
   }
   session: {
@@ -576,6 +581,7 @@ export interface TinyDesktopBridge {
     selectCondition(conditionId: string): Promise<void>
     getDetails(): Promise<ProjectDetailsSummary>
     setUrlCheck(enabled: boolean): Promise<void>
+    setDebuggerVisible(visible: boolean): Promise<void>
     toggleLanPreview(enabled?: boolean): Promise<DesktopSessionSnapshot['lanPreview']>
     openInEditor(target?: { filePath?: string; line?: number; column?: number }): Promise<{ ok: boolean; error?: string }>
   }

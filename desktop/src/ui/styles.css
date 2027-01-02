@@ -310,6 +310,57 @@ html, body, #root {
   min-height: 0;
 }
 
+.td-ide-btn--toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.td-toggle-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #64748b;
+  flex: none;
+}
+.td-ide-btn--toggle.is-active {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.22);
+  color: #dbeafe;
+}
+.td-ide-btn--toggle.is-active .td-toggle-dot {
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.8);
+}
+
+.td-ide-sim-subbar {
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid #1e293b;
+  background: #0d1526;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.td-ide-workbench.is-sim-only .td-ide-topbar {
+  padding: 0 10px 0 76px;
+  gap: 8px;
+}
+.td-ide-workbench.is-sim-only .td-ide-topbar-left {
+  min-width: 0;
+  flex: 1;
+}
+.td-ide-workbench.is-sim-only .td-ide-proj-title {
+  max-width: 130px;
+}
+.td-ide-workbench.is-sim-only .td-ide-sim-pane {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+  border-right: 0;
+}
+
 /* Left Simulator Pane */
 .td-ide-sim-pane {
   width: 450px;

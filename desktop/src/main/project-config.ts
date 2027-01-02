@@ -22,6 +22,7 @@ export type ParsedMiniProgramConfig = {
 type PersistedIdeSettings = {
   preferredEditor: ExternalEditorKind
   recentProjects: RecentProjectEntry[]
+  debuggerVisible?: boolean
 }
 
 const EDITOR_SPECS: Record<ExternalEditorKind, { cli: string; macApps: string[] }> = {
@@ -303,6 +304,7 @@ export class DesktopIdeSettingsStore {
     this.state = {
       preferredEditor: (raw?.preferredEditor as ExternalEditorKind) ?? available[0] ?? 'cursor',
       recentProjects: Array.isArray(raw?.recentProjects) ? raw.recentProjects : [],
+      debuggerVisible: typeof raw?.debuggerVisible === 'boolean' ? raw.debuggerVisible : true,
     }
   }
 
@@ -312,6 +314,15 @@ export class DesktopIdeSettingsStore {
 
   setPreferredEditor(editor: ExternalEditorKind): void {
     this.state.preferredEditor = editor
+    this.save()
+  }
+
+  getDebuggerVisible(): boolean {
+    return this.state.debuggerVisible !== false
+  }
+
+  setDebuggerVisible(visible: boolean): void {
+    this.state.debuggerVisible = Boolean(visible)
     this.save()
   }
 
@@ -337,6 +348,7 @@ export class DesktopIdeSettingsStore {
       fixtureProjects: discoverFixtureProjects(),
       preferredEditor: this.state.preferredEditor,
       availableEditors: detectAvailableEditors(),
+      debuggerVisible: this.getDebuggerVisible(),
     }
   }
 

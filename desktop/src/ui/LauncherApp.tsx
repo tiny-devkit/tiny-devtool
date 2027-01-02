@@ -21,6 +21,7 @@ export default function LauncherApp() {
     fixtureProjects: [],
     preferredEditor: 'cursor',
     availableEditors: ['cursor', 'code'],
+    debuggerVisible: true,
   })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -283,6 +284,37 @@ export default function LauncherApp() {
 
           {tab === 'settings' ? (
             <div className="td-launcher-section">
+              <h2>工作台默认布局</h2>
+              <p className="td-muted-note">
+                支持以完整「模拟器 + 调试器」或轻量「仅模拟器」窗口打开项目，进入工作台后也可随时点击顶栏「调试器」或按 ⌘⌥I 切换。
+              </p>
+              <div className="td-project-list" style={{ marginBottom: 20 }}>
+                {([
+                  [true, '模拟器 + 调试器', '左侧实时双渲染模拟器 + 右侧 WXML / Console / Sources / Network / AppData 调试器'],
+                  [false, '仅模拟器（轻量伴侣模式）', '紧凑窄窗仅显示模拟器，适合与 Cursor / VS Code 并排预览，按需随时展开调试器'],
+                ] as const).map(([visible, label, desc]) => {
+                  const active = snapshot.debuggerVisible === visible
+                  return (
+                    <div
+                      key={String(visible)}
+                      className={active ? 'td-project-card is-selected' : 'td-project-card'}
+                      onClick={async () => {
+                        if (!bridge) return
+                        setSnapshot(await bridge.launcher.setDebuggerVisible(visible))
+                      }}
+                    >
+                      <div className="td-project-card-main">
+                        <div className="td-project-card-title">
+                          <strong>{label}</strong>
+                          {active ? <span className="td-pill td-pill--accent">当前默认</span> : null}
+                        </div>
+                        <span className="td-project-card-desc">{desc}</span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
               <h2>Companion IDE 外部编辑器联动</h2>
               <p className="td-muted-note">
                 点击顶栏“在编辑器中打开”、编译错误定位或 WXML 组件源码链接时，将自动调用所选编辑器精准跳转到对应文件与行列。

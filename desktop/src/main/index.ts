@@ -126,6 +126,8 @@ export async function launchDesktopDevtools(): Promise<void> {
     return win
   }
 
+  const cliArgs = process.argv.slice(2)
+  const forceSimOnly = cliArgs.includes('--no-debugger') || cliArgs.includes('--simulator-only')
   const openProjectWorkbench = async (rawProjectDir: string): Promise<DesktopProjectSession> => {
     const parsed = parseMiniProgramProjectConfig(rawProjectDir)
     const existing = sessionsByDir.get(parsed.projectDir)
@@ -138,10 +140,14 @@ export async function launchDesktopDevtools(): Promise<void> {
       return existing
     }
 
+    const initialDebuggerVisible = forceSimOnly ? false : (headless ? true : settingsStore.getDebuggerVisible())
+    const initialWidth = initialDebuggerVisible ? (headless ? 1280 : 1440) : 500
+    const initialMinWidth = initialDebuggerVisible ? 980 : 440
+
     const win = new electron.BrowserWindow({
-      width: headless ? 1280 : 1440,
+      width: initialWidth,
       height: headless ? 900 : 920,
-      minWidth: 980,
+      minWidth: initialMinWidth,
       minHeight: 680,
       show: !headless,
       title: `${parsed.projectName} — Tiny DevTools`,
@@ -184,6 +190,10 @@ export async function launchDesktopDevtools(): Promise<void> {
           lastOpenedAt: Date.now(),
           rendererSummary: meta.rendererSummary,
         })
+      },
+      initialDebuggerVisible,
+      (visible) => {
+        settingsStore.setDebuggerVisible(visible)
       },
     )
 
@@ -267,6 +277,19 @@ export async function launchDesktopDevtools(): Promise<void> {
               if (first) void first.reload()
             },
           },
+          { type: 'separator' },
+          {
+            label: '显示/隐藏调试器',
+            accelerator: 'CmdOrCtrl+Alt+I',
+            click: () => {
+              const focused = electron.BrowserWindow?.getFocusedWindow?.()
+              const target = (focused ? sessionsByWindowId.get(focused.webContents.id) : undefined)
+                ?? [...sessionsById.values()][0]
+              if (target) {
+                target.setDebuggerVisible(!target.getSnapshot().debuggerVisible)
+              }
+            },
+          },
         ],
       },
       { role: 'editMenu' },
@@ -314,6 +337,10 @@ export async function launchDesktopDevtools(): Promise<void> {
     settingsStore.setPreferredEditor(p.editor)
     return settingsStore.getLauncherSnapshot()
   })
+  electron.ipcMain.handle(DESKTOP_IPC.launcherSetDebuggerVisible, (_e, p: { visible: boolean }) => {
+    settingsStore.setDebuggerVisible(Boolean(p.visible))
+    return settingsStore.getLauncherSnapshot()
+  })
   electron.ipcMain.handle(DESKTOP_IPC.launcherShowWindow, async () => {
     await ensureLauncherWindow()
   })
@@ -340,6 +367,7 @@ export async function launchDesktopDevtools(): Promise<void> {
   electron.ipcMain.handle(DESKTOP_IPC.sessionSelectCondition, (e, p) => findSessionForEvent(e)?.selectCondition(p.conditionId))
   electron.ipcMain.handle(DESKTOP_IPC.sessionGetDetails, (e) => findSessionForEvent(e)?.getProjectDetails())
   electron.ipcMain.handle(DESKTOP_IPC.sessionSetUrlCheck, (e, p) => findSessionForEvent(e)?.setUrlCheck(Boolean(p.enabled)))
+  electron.ipcMain.handle(DESKTOP_IPC.sessionSetDebuggerVisible, (e, p) => findSessionForEvent(e)?.setDebuggerVisible(Boolean(p.visible)))
   electron.ipcMain.handle(DESKTOP_IPC.sessionToggleLanPreview, (e, p) => findSessionForEvent(e)?.toggleLanPreview(p?.enabled))
   electron.ipcMain.handle(DESKTOP_IPC.sessionOpenInEditor, (e, target) =>
     findSessionForEvent(e)?.openEditor(target) ?? { ok: false, error: 'No active session' },
@@ -511,7 +539,6 @@ export async function launchDesktopDevtools(): Promise<void> {
   await automationServer.start(Number(process.env.TINY_DESKTOP_AUTOMATION_PORT || 0))
 
   // Check CLI argument `--project <dir>` or `TINY_DESKTOP_PROJECT`
-  const cliArgs = process.argv.slice(2)
   const projFlagIdx = cliArgs.indexOf('--project')
   const initialProjectDir =
     (projFlagIdx >= 0 && cliArgs[projFlagIdx + 1] ? cliArgs[projFlagIdx + 1] : '')

@@ -100,7 +100,9 @@ const SKYLINE_INSPECT_PROPS = [
 ]
 
 export interface ElectronRuntimeApis {
-  BrowserWindow: new (opts: Record<string, unknown>) => any
+  BrowserWindow: (new (opts: Record<string, unknown>) => any) & {
+    getFocusedWindow?(): any
+  }
   WebContentsView: new (opts: Record<string, unknown>) => any
   MessageChannelMain: new () => { port1: any; port2: any }
   session: {
@@ -204,6 +206,8 @@ export class DesktopProjectSession {
   private diagnostics: RuntimeDiagnostic[] = []
   private lifecycle: DesktopLifecycleEntry[] = []
   private debuggerPaused: DesktopSessionSnapshot['debuggerPaused'] = null
+  private debuggerVisible = true
+  private savedFullWidth = 1440
   private traceRecording = false
   private lastTraceSummary: TracePanelSnapshot['lastSummary']
   private errorText = ''
@@ -216,7 +220,10 @@ export class DesktopProjectSession {
     private readonly electron: ElectronRuntimeApis,
     private readonly getPreferredEditor: () => ExternalEditorKind,
     private readonly onProjectMetaUpdated: (meta: { name: string; appId: string; rendererSummary: string }) => void,
+    initialDebuggerVisible = true,
+    private readonly onDebuggerVisibleChanged?: (visible: boolean) => void,
   ) {
+    this.debuggerVisible = initialDebuggerVisible
     this.config = parseMiniProgramProjectConfig(projectDir)
     this.projectHash = projectHashId(this.config.projectDir)
     this.sessionId = `s-${this.projectHash}-${Date.now().toString(36)}`
@@ -240,6 +247,10 @@ export class DesktopProjectSession {
       }),
       (paused) => {
         this.debuggerPaused = paused
+        if (paused && !this.debuggerVisible) {
+          this.setDebuggerVisible(true)
+          return
+        }
         this.pushSnapshot()
       },
     )
@@ -331,6 +342,7 @@ export class DesktopProjectSession {
       lifecycle: [...this.lifecycle],
       skylineShm: this.skylineShm,
       debuggerPaused: this.debuggerPaused,
+      debuggerVisible: this.debuggerVisible,
       devtoolsTarget: this.devtoolsDock.getTargetId(),
       devtoolsUndocked: this.devtoolsDock.isUndocked(),
       availableDevtoolsTargets: targets,
@@ -688,7 +700,50 @@ export class DesktopProjectSession {
 
   async rotateDevice(): Promise<void> {
     this.orientation = this.orientation === 'portrait' ? 'landscape' : 'portrait'
+    if (!this.debuggerVisible) {
+      this.applyWindowLayoutForDebuggerVisibility(false)
+    }
     await this.applyLiveViewportChange()
+  }
+
+  setDebuggerVisible(visible: boolean): void {
+    const next = Boolean(visible)
+    if (this.debuggerVisible === next) return
+    this.debuggerVisible = next
+    this.onDebuggerVisibleChanged?.(next)
+    if (!next) {
+      void this.devtoolsDock.syncDock({ visible: false })
+    }
+    this.applyWindowLayoutForDebuggerVisibility(next)
+    this.pushSnapshot()
+  }
+
+  private applyWindowLayoutForDebuggerVisibility(visible: boolean): void {
+    const win = this.workbenchWindow
+    if (!win || win.isDestroyed?.()) return
+    try {
+      const isMax = typeof win.isMaximized === 'function' && win.isMaximized()
+      const isFull = typeof win.isFullScreen === 'function' && win.isFullScreen()
+      if (typeof win.setMinimumSize === 'function') {
+        win.setMinimumSize(visible ? 980 : 440, 680)
+      }
+      if (isMax || isFull || typeof win.getBounds !== 'function' || typeof win.setBounds !== 'function') {
+        return
+      }
+      const bounds = win.getBounds() as { x: number; y: number; width: number; height: number }
+      if (!visible) {
+        if (bounds.width >= 960) {
+          this.savedFullWidth = bounds.width
+        }
+        const compactWidth = this.orientation === 'landscape' ? 760 : 500
+        win.setBounds({ x: bounds.x, y: bounds.y, width: compactWidth, height: bounds.height }, true)
+      } else {
+        const restoredWidth = Math.max(1080, this.savedFullWidth || 1440)
+        win.setBounds({ x: bounds.x, y: bounds.y, width: restoredWidth, height: bounds.height }, true)
+      }
+    } catch {
+      // Ignore window resize errors in mock/headless windows.
+    }
   }
 
   private async applyLiveViewportChange(): Promise<void> {
